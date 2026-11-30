@@ -1,0 +1,31 @@
+# 05 - Webhook and confirmation safety
+
+Status: planned.
+Depends on: 01, 02.
+
+## Read first
+
+Read [the shared scope and completion rules](README.md), root AGENTS.md, and docs/system-design.md sections 6.3-6.6.
+Inspect packages/core/src/modules/payments/service.ts, packages/core/src/modules/checkout/service.test.ts and apps/web/src/app/api/checkout/route.test.ts.
+
+## Scope
+
+- Verify real provider delivery and a dashboard redelivery where available.
+- Use the existing stand-in to send a duplicate event id and distinct captured/order-paid events for the same payment.
+- Exercise browser-first and webhook-first confirmation and a delayed failed-attempt notification.
+- Check missing/forged signatures, malformed bodies, mismatched amount/currency, unknown orders and another buyer's confirmation or resume request.
+- Reuse existing route/core tests and add focused coverage for a discovered missing check.
+
+## Acceptance
+
+Signatures are checked before payload trust.
+Invalid or unrelated payments cannot confirm or mutate another order.
+Repeated and reordered valid confirmations preserve one capture, one reservation and one accounting/invoice set.
+Permissions are enforced on server reads and mutations.
+Record the actual safe outcome for each tested invalid request and verify no commerce-state change.
+
+## Evidence to record
+
+Record the candidate/fix commit, mode (provider Test Mode or controlled stand-in), commands, exit codes, redacted references, screenshots and observed state changes.
+Record failures and the repeated passing reproduction after a fix.
+Keep this task planned until execution starts and pending until its required checks pass.
