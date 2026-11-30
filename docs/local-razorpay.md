@@ -77,6 +77,34 @@ To check app readiness and the installed client without opening another tunnel, 
 pnpm webhook:local --check
 ```
 
+## Automated readiness checks
+
+With the web app running, check configuration, database health and rejection of unsigned and forged webhook requests.
+The command reads apps/web/.env and never prints credentials or provider payloads.
+
+```powershell
+pnpm razorpay:readiness
+pnpm razorpay:readiness --provider --webhook-url https://CURRENT-SHARE.shares.zrok.io/api/webhooks/razorpay
+```
+
+Replace CURRENT-SHARE with the current tunnel address.
+The optional --provider check reads one order from the official provider API to validate the Test Mode credentials, without creating a payment.
+The tunnel check requires HTTP 400 with EcoKart's signature error as JSON, so an HTML warning page cannot pass.
+An exit code of 0 means these automated checks passed.
+It does not verify dashboard events, capture settings, available account payment methods, or a real signed delivery.
+A real delivery from task 02 must still be checked in the dashboard and EcoKart before task 01 is complete.
+
+For controlled payment regressions against disposable test resources on this machine, run the following.
+
+```powershell
+$env:TEST_STORAGE_ENDPOINT = 'http://localhost:18333'
+$env:MAILPIT_URL = 'http://localhost:18025'
+pnpm --filter @ecokart/core test --project=core src/lib/razorpay.test.ts src/modules/checkout/service.test.ts
+```
+
+These tests use the stand-in provider and cover signatures, duplicate deliveries, failed attempts, confirmation, expiry, stock and coupon concurrency.
+They do not verify the real Razorpay account or hosted checkout.
+
 ## Register the URL in Razorpay
 
 1. Sign in to the Razorpay Dashboard and select Test Mode.

@@ -2,7 +2,7 @@
 
 Created 1 December 2026 after the user reported registering the Test Mode webhook.
 This phase contains eight focused tasks for the implemented payment journey.
-All tasks start as planned.
+Task 01 has started; tasks 02-08 remain planned.
 The registered webhook and real Razorpay payment results still need verification.
 
 ## Start here
@@ -17,7 +17,7 @@ Ask the project lead before changing an agreed business rule.
 
 | Task | Scope | Depends on | Status |
 | --- | --- | --- | --- |
-| [01](01-readiness-and-webhook.md) | Test account, tunnel and real delivery readiness | None | planned |
+| [01](01-readiness-and-webhook.md) | Test account, tunnel and real delivery readiness | None | implemented_pending_verification |
 | [02](02-success-and-totals.md) | Successful hosted payment and exact totals | 01 readiness; complete delivery evidence together | planned |
 | [03](03-declines-and-retry.md) | Failed attempts and successful retry | 02 | planned |
 | [04](04-dismissal-and-resume.md) | Closing checkout, Pay now and uncertain confirmation | 02 | planned |
@@ -82,7 +82,8 @@ Production activation and launch sign-off follow this Test Mode verification.
 ## Planning verification
 
 This delivery creates the plan and publishes the previously requested local tunnel helper.
-The eight payment tasks have no execution results yet.
+Task 01 records automated configuration, real API authentication, tunnel and controlled payment regression results.
+Dashboard settings and actual signed provider delivery remain pending.
 Historical step 3 checks and the recent cash-on-delivery flow remain recorded in their original evidence.
 
 The tunnel helper passed lint, syntax checking and the local readiness command before publication.
