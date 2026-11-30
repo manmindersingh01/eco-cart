@@ -11,6 +11,7 @@
   },
   "scripts": {
     "dev": "pnpm -r --parallel run dev",
+    "webhook:local": "node scripts/local-webhook.mjs",
     "build": "pnpm -r run build",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r --workspace-concurrency=1 run test",
