@@ -8,10 +8,11 @@ Depends on: 02, 05.
 Read [the shared scope and completion rules](README.md), root AGENTS.md, and docs/system-design.md sections 6.3-6.6.
 Inspect packages/core/src/modules/orders/fulfilment.test.ts, packages/core/src/modules/returns/service.test.ts, apps/web/e2e/admin-orders.spec.ts and apps/web/e2e/return-refunds.spec.ts.
 
-## Scope
+## Automated scope
 
-- Cancel an eligible captured order and verify administrator refund-due visibility.
-- Issue a Test Mode refund through the provider's supported dashboard process, then record its reference and exact amount through EcoKart.
+- Cancel an eligible order captured with the stand-in and verify administrator refund-due visibility.
+- Record a clearly synthetic provider refund reference and exact amount through EcoKart in isolated test resources.
+- Verify refund recording and accounting only; no provider refund or bank transfer is executed.
 - Complete one delivered-item return, administrator approval and refund-recording journey.
 - Verify wrong roles, duplicate refund references, invalid amounts and repeated recording with existing service/API tests.
 - Check stock, coupon rules, ledger reversals, order/return state and invoice status against their implemented contracts.
@@ -19,14 +20,21 @@ Inspect packages/core/src/modules/orders/fulfilment.test.ts, packages/core/src/m
 ## Acceptance
 
 The customer can follow the cancellation or return state and refund status.
-The administrator records a refund actually performed in the provider test environment.
+The administrator recording path accepts the expected controlled reference and amount.
 The matching sale and commission reversals are applied once under the relevant workflow.
 Wrong roles and invalid or duplicate records cannot change balances.
-Refunds are traceable using redacted order and provider references.
-If Test Mode refund execution is unavailable, record the provider limitation and keep the real-provider refund check pending.
+Refund recording is traceable using redacted test order references and explicitly synthetic refund references.
+Actual provider refund execution is outside this automated task and is not reported as passed.
 
 ## Evidence to record
 
-Record the candidate/fix commit, mode (provider Test Mode or controlled stand-in), commands, exit codes, redacted references, screenshots and observed state changes.
+Record the candidate/fix commit, mode (controlled stand-in; label read-only real-provider probes separately), commands, exit codes, redacted references, automated browser results where applicable and observed state changes.
 Record failures and the repeated passing reproduction after a fix.
-Keep this task planned until execution starts and pending until its required checks pass.
+Keep this task planned until execution starts and pending until its automated acceptance checks pass.
+
+## Automated coverage boundary
+
+Synthetic refund references verify EcoKart recording and accounting only; no money is moved.
+Use isolated test resources and startFakeRazorpay for payment mutations.
+Browser checks simulate the provider callbacks and exercise EcoKart controls, not the real provider iframe.
+See the shared README for the limits of this phase.

@@ -1,6 +1,6 @@
 # 01 - Test account and webhook readiness
 
-Status: implemented_pending_verification.
+Status: complete (automated scope revised 1 December 2026).
 Depends on: None.
 
 ## Read first
@@ -8,27 +8,26 @@ Depends on: None.
 Read [the shared scope and completion rules](README.md), root AGENTS.md, and docs/system-design.md sections 6.3-6.6.
 Inspect apps/web/src/lib/razorpay.ts, apps/web/src/app/api/webhooks/razorpay/route.ts and packages/core/src/lib/razorpay.ts.
 
-## Scope
+## Automated scope
 
-- Confirm test keys, matching webhook secret, provider API endpoint and healthy local services without printing secrets.
-- Start the tunnel command, confirm the current HTTPS URL and inspect the webhook the user registered.
-- Confirm the three selected events, enabled status and capture settings. Note the available test payment methods.
+- Confirm Test Mode key and webhook secret presence, provider API endpoint and healthy local services without printing secrets.
+- Start the tunnel command and verify its current HTTPS endpoint rejects unsigned and forged traffic with EcoKart JSON.
 - Prepare approved products and sellers with enough stock, buyer accounts and addresses, and baseline order/stock records.
-- Observe an actual provider delivery from the first task 02 payment. Keep this task pending until that receipt is checked.
+- Run controlled signature and payment regressions and the optional read-only provider credential check.
 
 ## Acceptance
 
 The app starts with the intended test configuration.
 The current tunnel reaches the webhook route.
 Unsigned traffic is rejected.
-A real provider notification has a valid signature, appears in dashboard delivery details and reaches EcoKart as JSON.
+Controlled signature checks pass and the optional provider check authenticates Test Mode API credentials without creating a payment.
 The normal basic flow and the worker are ready for task 02.
 
 ## Evidence to record
 
-Record the candidate/fix commit, mode (provider Test Mode or controlled stand-in), commands, exit codes, redacted references, screenshots and observed state changes.
+Record the candidate/fix commit, mode (controlled stand-in; label read-only real-provider probes separately), commands, exit codes, redacted references, automated browser results where applicable and observed state changes.
 Record failures and the repeated passing reproduction after a fix.
-Keep this task planned until execution starts and pending until its required checks pass.
+Keep this task planned until execution starts and pending until its automated acceptance checks pass.
 
 ## Execution - 1 December 2026
 
@@ -77,18 +76,12 @@ A pnpm dev attempt returned EADDRINUSE for port 3210 because the web app was alr
 The existing app passed the health probe and the missing worker was started separately.
 Windows Computer Use stopped because it could not reliably determine the current browser URL; no dashboard inspection or screenshot was obtained.
 
-Still required:
+## Outside automated scope
 
-- Inspect the registered Test Mode webhook and update its URL if it differs from the current share.
-- Confirm it is enabled and selects payment.captured, order.paid and payment.failed.
-- Inspect capture settings and payment methods actually available in this account.
-- Complete the first hosted Test Mode payment in task 02, inspect its dashboard delivery details, and correlate its signed JSON delivery with EcoKart's payment event and order state.
-- The matching webhook secret is unproven until that actual provider signature passes.
-
-Consulted the official [Razorpay Test Integration guide](https://d6xcmfyh68wv8.cloudfront.net/docs/payments/payment-gateway/web-integration/standard/test-integration/) on 1 December 2026.
-It documents test cards and simulated bank or wallet success and failure, subject to methods configured at checkout.
-This is provider documentation, not evidence that those methods are enabled on this account.
-No real hosted payment has been attempted in task 01.
+Dashboard URL, enabled status, selected events, capture settings and account payment methods were not inspected.
+Actual provider delivery and agreement between provider and local webhook secrets remain unverified.
+No actual hosted payment was attempted.
+These limits do not block this automated phase under the user's revised scope.
 
 ## Normal flow and task 02 baseline
 
@@ -115,4 +108,18 @@ Task 02 must create a fresh online order and record its before-and-after stock a
 These baseline orders are cash on delivery and are not evidence of Razorpay payment success.
 The first read-only order query used a nonexistent buyer_id column and failed; the corrected user_id query exited 0 and produced the baseline above.
 Syntax checking, git diff --check and Prettier checks on all changed files also passed, exit 0.
-No UI changed; responsive browser checks and real hosted checkout remain part of the subsequent payment tasks.
+No UI changed.
+Subsequent tasks automate EcoKart UI checks with a simulated checkout; real hosted checkout is outside this phase.
+
+## Automated coverage boundary
+
+Provider-hosted checkout, real bank responses, dashboard settings and actual provider delivery are not verified by this task.
+Use isolated test resources and startFakeRazorpay for payment mutations.
+Browser checks simulate the provider callbacks and exercise EcoKart controls, not the real provider iframe.
+See the shared README for the limits of this phase.
+
+## Scope revision - 1 December 2026
+
+The user requested automatically executable checks only across all step 4 tasks.
+Task 01 is complete under that revised scope using the passing evidence in commit 1244477.
+Task 02 uses the isolated stand-in and does not depend on an actual provider delivery.

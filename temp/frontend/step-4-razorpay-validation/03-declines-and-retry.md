@@ -8,12 +8,12 @@ Depends on: 02.
 Read [the shared scope and completion rules](README.md), root AGENTS.md, and docs/system-design.md sections 6.3-6.6.
 Inspect apps/web/src/lib/razorpay-checkout.ts, packages/core/src/modules/payments/service.ts and packages/core/src/modules/checkout/service.test.ts.
 
-## Scope
+## Automated scope
 
-- Trigger a supported failed payment in Razorpay Test Mode and inspect payment.failed delivery.
-- Check the failed attempt in hosted checkout, the persisted payment/order state and the buyer's recovery path.
-- Retry successfully while the order is eligible and confirm the captured result through the normal UI.
-- Use the existing controlled failed-attempt test if the account cannot reproduce a specific decline.
+- Trigger a controlled failed payment with startFakeRazorpay and deliver its signed payment.failed notification through EcoKart.
+- Simulate the client failure callback and check the persisted payment/order state and the buyer's recovery path.
+- Retry successfully while the order is eligible and confirm the captured result through EcoKart using the simulated checkout.
+- Reuse existing controlled failed-attempt tests and add focused retry coverage only where missing.
 
 ## Acceptance
 
@@ -24,6 +24,13 @@ Retry success confirms the intended order once and creates the expected single a
 
 ## Evidence to record
 
-Record the candidate/fix commit, mode (provider Test Mode or controlled stand-in), commands, exit codes, redacted references, screenshots and observed state changes.
+Record the candidate/fix commit, mode (controlled stand-in; label read-only real-provider probes separately), commands, exit codes, redacted references, automated browser results where applicable and observed state changes.
 Record failures and the repeated passing reproduction after a fix.
-Keep this task planned until execution starts and pending until its required checks pass.
+Keep this task planned until execution starts and pending until its automated acceptance checks pass.
+
+## Automated coverage boundary
+
+Provider-hosted checkout, real bank responses, dashboard settings and actual provider delivery are not verified by this task.
+Use isolated test resources and startFakeRazorpay for payment mutations.
+Browser checks simulate the provider callbacks and exercise EcoKart controls, not the real provider iframe.
+See the shared README for the limits of this phase.

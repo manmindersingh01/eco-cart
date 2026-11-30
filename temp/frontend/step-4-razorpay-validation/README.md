@@ -1,9 +1,10 @@
-# Step 4 - Razorpay payment validation
+# Step 4 - Automated Razorpay payment validation
 
 Created 1 December 2026 after the user reported registering the Test Mode webhook.
 This phase contains eight focused tasks for the implemented payment journey.
-Task 01 has started; tasks 02-08 remain planned.
-The registered webhook and real Razorpay payment results still need verification.
+Scope revised at the user's request on 1 December 2026 to automatically executable checks only.
+Task 01 is complete against this revised scope; tasks 02-08 remain planned.
+Actual provider checkout, dashboard configuration and delivery are outside this phase and remain unverified.
 
 ## Start here
 
@@ -17,57 +18,56 @@ Ask the project lead before changing an agreed business rule.
 
 | Task | Scope | Depends on | Status |
 | --- | --- | --- | --- |
-| [01](01-readiness-and-webhook.md) | Test account, tunnel and real delivery readiness | None | implemented_pending_verification |
-| [02](02-success-and-totals.md) | Successful hosted payment and exact totals | 01 readiness; complete delivery evidence together | planned |
+| [01](01-readiness-and-webhook.md) | Configuration, tunnel and automated readiness | None | complete |
+| [02](02-success-and-totals.md) | Successful controlled payment and exact totals | 01 | planned |
 | [03](03-declines-and-retry.md) | Failed attempts and successful retry | 02 | planned |
 | [04](04-dismissal-and-resume.md) | Closing checkout, Pay now and uncertain confirmation | 02 | planned |
 | [05](05-webhook-and-confirmation-safety.md) | Signatures, ownership, duplicates and event order | 01, 02 | planned |
 | [06](06-expiry-stock-and-failures.md) | Expiry, late capture, stock, coupons and gateway failure | 02, 05 | planned |
-| [07](07-cancellation-and-refunds.md) | Paid cancellation and delivered-item refunds | 02, 05 | planned |
+| [07](07-cancellation-and-refunds.md) | Cancellation, returns and controlled refund recording | 02, 05 | planned |
 | [08](08-final-payment-verification.md) | Final regression checks and payment result report | 01-07 | planned |
 
-Start task 02 after the configuration and tunnel checks in task 01. Complete the real delivery evidence for task 01 using that first payment.
+Start task 02 using task 01's recorded passing automated readiness evidence in commit 1244477.
 Tasks 03-07 can be batched after their prerequisites, with separate test orders and evidence.
 Run test launchers and repository checks sequentially within this checkout.
 Task 08 summarises the final candidate after any fixes.
 
 ## Working environment
 
-- Use Razorpay Test Mode with test keys and the matching webhook secret in apps/web/.env.
+- Keep developer Test Mode keys private and unchanged; use disposable test databases and buckets for payment mutations.
 - Start PostgreSQL, Mailpit, storage, web and worker using the local guide.
-- Run pnpm webhook:local and update the existing dashboard webhook URL when the current share address changes.
+- Use pnpm razorpay:readiness for configuration and HTTP checks, optionally with an existing tunnel and read-only provider authentication.
 - The webhook receives payment.captured, order.paid and payment.failed at /api/webhooks/razorpay.
-- Verify actual dashboard delivery reaches EcoKart and returns its JSON response. A tunnel HTML warning page with HTTP 200 does not establish delivery.
+- Require EcoKart JSON and the expected status for tunnel probes; an HTML warning page cannot pass.
 - Prepare approved seller accounts, processed in-stock products, buyer addresses and configured commerce/company settings. Keep test data identifiable.
-- Confirm the provider capture configuration and the test payment methods available to the account.
+- Use startFakeRazorpay for controlled orders, captures, failures and signed webhook deliveries.
 - Keep secrets, OTPs, card details, session cookies and unredacted provider payloads out of committed evidence.
 - Record only key mode and configuration presence when checking credentials.
 
 ## Coverage and evidence
 
-Use the real Razorpay Test Mode account for hosted success, a supported decline, dismissal/resume and real webhook delivery.
+Use the existing isolated API harness and simulated browser checkout for success, decline, dismissal/resume and signed stand-in notifications.
 Use the existing startFakeRazorpay helper and isolated test resources for reproducible gateway outages, signature failures, replay timing, races and late capture.
 Keep the provider-test result and the controlled-test result identifiable in each task.
-Consult Razorpay's current official test documentation at execution time for supported payment instruments and simulations.
-If an account cannot simulate a required provider case, record the exact limitation and its controlled coverage.
+No payment instruments or dashboard access are required for the controlled checks.
 
 The existing core checkout suite covers successful confirmation, forged signatures, ownership, failed attempts, replay, rollback, expiry and stock/coupon races.
 Order fulfilment and return suites cover cancellation, late capture and refund accounting.
 Review and run those tests before adding coverage for a specific missing regression.
 The isolated pnpm test:e2e:demo runs against its own stand-in provider, even when developer credentials are configured.
 The basic pnpm demo:flow skips its online payment step when pointed at the real provider.
-A real hosted payment and dashboard delivery therefore need their own observed evidence.
+Neither walkthrough proves actual hosted payment or delivery by Razorpay.
 
 ## Completion rules
 
-- Check one Chrome browser at 1440 x 900, 768 x 1024 and 390 x 844 for the main buyer journey, important errors, light/dark mode, keyboard access and horizontal overflow.
+- Use automated Chrome checks at 1440 x 900, 768 x 1024 and 390 x 844 for the main buyer journey, important errors, light/dark mode, keyboard access and horizontal overflow.
 - Exercise the relevant normal UI and HTTP entry points with buyer, seller and administrator permissions.
 - Use focused cases. Existing tests cover detailed combinations; add a regression check only for a gap or fix that needs it.
 - Compare provider amount, order amount, stock, coupon usage, invoice count and seller ledger effects where applicable.
 - Run pnpm lint, pnpm typecheck and relevant tests for fixes. Run pnpm check and the selected browser/API journeys at the final gate.
 - Record commands, exit codes, candidate commit, test mode, timestamps in India time, redacted order/payment/event references and observed results.
 - Mark a task complete only after its required checks pass. Use implemented_pending_verification if fixes exist while required checks remain.
-- Record unavailable provider simulations explicitly. Payment accuracy, ownership, overselling and duplicate accounting failures keep the final gate open.
+- Record provider coverage limits explicitly. Payment accuracy, ownership, overselling and duplicate accounting failures keep the final gate open.
 
 ## Business boundaries
 
@@ -77,14 +77,31 @@ A failed attempt leaves the order awaiting payment until successful payment, can
 A capture after cancellation or expiry requires the existing administrator refund workflow.
 Refunds are issued in the provider dashboard and then recorded in EcoKart through the existing administrator action.
 Seller approvals and listing moderation continue through their existing workflows.
-Production activation and launch sign-off follow this Test Mode verification.
+Completion certifies only this automated phase, not production payment readiness.
 
 ## Planning verification
 
 This delivery creates the plan and publishes the previously requested local tunnel helper.
 Task 01 records automated configuration, real API authentication, tunnel and controlled payment regression results.
-Dashboard settings and actual signed provider delivery remain pending.
+Dashboard settings and actual signed provider delivery remain unverified outside this phase.
 Historical step 3 checks and the recent cash-on-delivery flow remain recorded in their original evidence.
 
 The tunnel helper passed lint, syntax checking and the local readiness command before publication.
 Typecheck passed after removing two malformed generated development route files and regenerating route types.
+
+## Limits of automated evidence
+
+The following are outside tasks 01-08 and do not block completing this automated phase:
+
+- Inspecting or editing dashboard webhook URLs, enabled status, events or capture settings.
+- Confirming payment methods enabled for the account.
+- Completing actual hosted Test Mode payment, decline or bank authentication.
+- Observing actual provider delivery or dashboard redelivery, or proving the provider uses the same webhook secret.
+- Executing provider refunds, moving money, production activation or launch sign-off.
+
+Record these as not verified, never as passed.
+A successful read-only credential probe establishes API authentication only.
+Stand-in signatures establish EcoKart verification and accounting behaviour, not delivery by Razorpay.
+Use simulated checkout scripts only to exercise EcoKart callbacks and recovery controls.
+Keep raw browser traces and reports in ignored test output and commit redacted summaries.
+Payment and refund business rules remain unchanged.
