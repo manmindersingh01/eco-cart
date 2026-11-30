@@ -31,6 +31,7 @@ Only loopback database/storage targets are accepted.
 pnpm test:e2e:smoke
 pnpm test:e2e
 pnpm test:e2e:demo
+pnpm test:e2e:payments
 pnpm test:e2e:verify-harness
 pnpm test:e2e:report
 ```
@@ -46,6 +47,14 @@ The demo now exercises applying to sell and combined-account shopping rather tha
 The demo starts its Razorpay stand-in on loopback and verifies payment confirmation, stock and ledger effects after a webhook replay.
 The only allowed skip is the shopping assistant when AI is disabled.
 The redacted command summary belongs in task evidence, while raw local output is saved in that run's `demo.txt` and remains ignored.
+
+`pnpm test:e2e:payments` enables the isolated stand-in for `razorpay-payment.spec.ts`.
+The browser worker starts `startFakeRazorpay` using the launcher's loopback address and generated test secrets.
+Only the external checkout script is simulated; EcoKart checkout, confirmation, webhook, order and invoice endpoints run normally against the disposable database and real worker.
+The success journey checks the amount passed to checkout, keyboard activation, two sellers, callback confirmation, signed notification replay, private PDF downloads and seller/admin visibility.
+Set `E2E_CHROME=1` to run installed Chrome at desktop, medium and phone sizes.
+The payment file is skipped by ordinary browser runs, which keep online payment disabled.
+This proves EcoKart's integration around the provider callbacks, not the actual Razorpay iframe, bank response or dashboard delivery.
 WebKit is automated engine coverage, not proof of actual Safari on Apple hardware.
 Phone projects exercise responsive widths without claiming physical-device emulation.
 

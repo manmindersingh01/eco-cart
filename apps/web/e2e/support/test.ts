@@ -63,19 +63,22 @@ export const test = base.extend<{ checkPage: () => Promise<void> }>({
     await use(async () => {
       await expect(page.locator('body')).toBeVisible()
       // Streamed pages can show their shell before the page heading arrives.
-      await expect(page.locator('h1')).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth,
         ),
       ).toBe(true)
-      const result = await new AxeBuilder({ page }).analyze()
-      expect(
-        result.violations.map(({ id, nodes }) => ({
-          id,
-          targets: nodes.map((node) => node.target),
-        })),
-      ).toEqual([])
+      // Theme colours animate briefly; assess the settled page without a fixed sleep.
+      await expect
+        .poll(async () => {
+          const result = await new AxeBuilder({ page }).analyze()
+          return result.violations.map(({ id, nodes }) => ({
+            id,
+            targets: nodes.map((node) => node.target),
+          }))
+        })
+        .toEqual([])
     })
     await Promise.all(consoleReads)
     expect(failures).toEqual([])

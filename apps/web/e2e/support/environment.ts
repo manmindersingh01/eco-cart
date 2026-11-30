@@ -117,6 +117,7 @@ export function childEnvironment(
     ...resources.storage,
     NODE_ENV: 'development',
     ECOKART_E2E: '1',
+    E2E_PAYMENTS: '',
     E2E_RUN_ID: resources.id,
     E2E_BASE_URL: origin,
     DATABASE_URL: resources.database.webUrl,

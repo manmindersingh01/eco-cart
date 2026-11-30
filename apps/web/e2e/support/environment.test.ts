@@ -41,6 +41,7 @@ describe('E2E resource ownership', () => {
     expect(env.MIGRATION_DATABASE_URL).toBe('')
     expect(env.AI_ENABLED).toBe('false')
     expect(env.RAZORPAY_KEY_ID).toBe('')
+    expect(env.E2E_PAYMENTS).toBe('')
     expect(env.BETTER_AUTH_URL).toBe('http://127.0.0.1:3211')
   })
 })

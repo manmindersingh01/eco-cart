@@ -3,13 +3,13 @@
 Created 1 December 2026 after the user reported registering the Test Mode webhook.
 This phase contains eight focused tasks for the implemented payment journey.
 Scope revised at the user's request on 1 December 2026 to automatically executable checks only.
-Task 01 is complete against this revised scope; tasks 02-08 remain planned.
+Tasks 01 and 02 are complete against this revised automated scope; tasks 03-08 remain planned.
 Actual provider checkout, dashboard configuration and delivery are outside this phase and remain unverified.
 
 ## Start here
 
 Read [local setup](../../../docs/local-razorpay.md), [repository rules](../../../AGENTS.md), [design section 6.3](../../../docs/system-design.md#63-checkout-and-payment), and the task you are running.
-Use the existing services, hosted checkout, payment endpoints and worker.
+Use the existing services, EcoKart checkout components, payment endpoints and worker with the controlled provider.
 Reproduce a failure through the relevant entry point, fix it within the existing scope, and repeat that check.
 Follow the backend specification and design update rules when a fix changes backend behaviour.
 Ask the project lead before changing an agreed business rule.
@@ -19,7 +19,7 @@ Ask the project lead before changing an agreed business rule.
 | Task | Scope | Depends on | Status |
 | --- | --- | --- | --- |
 | [01](01-readiness-and-webhook.md) | Configuration, tunnel and automated readiness | None | complete |
-| [02](02-success-and-totals.md) | Successful controlled payment and exact totals | 01 | planned |
+| [02](02-success-and-totals.md) | Successful controlled payment and exact totals | 01 | complete |
 | [03](03-declines-and-retry.md) | Failed attempts and successful retry | 02 | planned |
 | [04](04-dismissal-and-resume.md) | Closing checkout, Pay now and uncertain confirmation | 02 | planned |
 | [05](05-webhook-and-confirmation-safety.md) | Signatures, ownership, duplicates and event order | 01, 02 | planned |
@@ -105,3 +105,10 @@ Stand-in signatures establish EcoKart verification and accounting behaviour, not
 Use simulated checkout scripts only to exercise EcoKart callbacks and recovery controls.
 Keep raw browser traces and reports in ignored test output and commit redacted summaries.
 Payment and refund business rules remain unchanged.
+
+## Current handoff
+
+Branch: codex/step-4-razorpay-validation.
+Task 02 passed 52 core payment/invoice tests, 20 HTTP route tests, 4 harness tests, the isolated API walkthrough (24 passes and one expected AI skip), lint, typecheck and all three Chrome payment projects.
+See task 02 for commands, failure reproduction, helper fixes, cleanup and coverage limits.
+Next: task 03, controlled failed attempts and successful retry.

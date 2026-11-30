@@ -437,6 +437,124 @@ describe('cash on delivery', () => {
 })
 
 describe('paying online', () => {
+  test('captures exact two-seller coupon totals once through return and webhook', async () => {
+    const buyer = await newBuyer()
+    const coupon = await createTestCoupon(owner, adminId, {
+      discountValue: 1_000,
+      maxDiscountPaise: null,
+      minOrderPaise: 0,
+    })
+    const first = await newItem({ pricePaise: 33_333 })
+    const second = await newItem({ seller: bengaluru.id, pricePaise: 16_667 })
+    await addToCart(buyer, first.variant.id)
+    await addToCart(buyer, second.variant.id)
+    await applyCoupon(
+      web,
+      buyer.context,
+      photos,
+      { code: coupon.code },
+      randomUUID(),
+    )
+    const placed = await checkout(buyer, 'razorpay', {
+      expectedTotalPaise: 49_900,
+    })
+    const orderId = placed.order.id
+    expect(placed.payment).toMatchObject({
+      amountPaise: 49_900,
+      currency: 'INR',
+    })
+    expect(fake.orders.get(placed.payment!.razorpayOrderId)).toMatchObject({
+      amount: 49_900,
+      currency: 'INR',
+      receipt: placed.order.orderNumber,
+    })
+    expect(await orderRow(orderId)).toMatchObject({
+      status: 'pending_payment',
+      subtotalPaise: 50_000,
+      discountPaise: 5_000,
+      deliveryPaise: 4_900,
+      totalPaise: 49_900,
+    })
+    const snapshots = await linesOf(orderId)
+    expect(snapshots.map((line) => line.discountSharePaise)).toEqual([
+      3_333, 1_667,
+    ])
+    expect(snapshots.map((line) => [line.taxablePaise, line.taxPaise])).toEqual(
+      [
+        [25_424, 4_576],
+        [12_712, 2_288],
+      ],
+    )
+    expect(await ledgerOf(orderId)).toEqual([])
+    expect(await invoicesOf(orderId)).toEqual([])
+
+    const paid = fake.pay(placed.payment!.razorpayOrderId, { method: 'card' })
+    await confirmCheckoutPayment(
+      web,
+      { queue, razorpay },
+      buyer.context,
+      fake.checkoutReturn(paid),
+    )
+    const notification = fake.webhook('payment.captured', paid)
+    expect(
+      await handleRazorpayWebhook(web, { queue, razorpay }, notification),
+    ).toBe('already_confirmed')
+    expect(
+      await handleRazorpayWebhook(web, { queue, razorpay }, notification),
+    ).toBe('replay')
+    expect(await orderRow(orderId)).toMatchObject({
+      status: 'confirmed',
+      totalPaise: 49_900,
+    })
+    expect(await paymentOf(orderId)).toMatchObject({
+      status: 'captured',
+      amountPaise: 49_900,
+    })
+    expect(await stockOf(first.variant.id)).toBe(4)
+    expect(await stockOf(second.variant.id)).toBe(4)
+    expect(await ledgerOf(orderId)).toEqual(
+      expect.arrayContaining([
+        { sellerId: pune.id, entryType: 'sale', amountPaise: 30_000 },
+        { sellerId: pune.id, entryType: 'commission', amountPaise: -3_000 },
+        { sellerId: bengaluru.id, entryType: 'sale', amountPaise: 15_000 },
+        {
+          sellerId: bengaluru.id,
+          entryType: 'commission',
+          amountPaise: -1_500,
+        },
+      ]),
+    )
+    expect(await ledgerOf(orderId)).toHaveLength(4)
+    expect(await invoicesOf(orderId)).toEqual(
+      expect.arrayContaining([
+        { sellerId: pune.id, isInterstate: false },
+        { sellerId: bengaluru.id, isInterstate: true },
+      ]),
+    )
+    expect(await invoicesOf(orderId)).toHaveLength(2)
+    const [usage] = await owner
+      .select({ count: coupons.usedCount })
+      .from(coupons)
+      .where(eq(coupons.id, coupon.id))
+    expect(usage?.count).toBe(1)
+    expect(
+      (await emailsTo(buyer.account.email!)).map((email) => email.template),
+    ).toEqual(['order_placed', 'payment_received'])
+    const finalLines = await linesOf(orderId)
+    for (const [index, line] of finalLines.entries()) {
+      const snapshot = snapshots[index]!
+      expect(line).toMatchObject({
+        title: snapshot.title,
+        sku: snapshot.sku,
+        unitPricePaise: snapshot.unitPricePaise,
+        discountSharePaise: snapshot.discountSharePaise,
+        taxablePaise: snapshot.taxablePaise,
+        taxPaise: snapshot.taxPaise,
+        commissionPaise: snapshot.commissionPaise,
+      })
+    }
+  })
+
   test('waits for payment, then the browser return confirms the order', async () => {
     const buyer = await newBuyer()
     const { variant } = await newItem()

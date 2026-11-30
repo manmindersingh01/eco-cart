@@ -31,8 +31,13 @@ const diagnostics = args
   .find((argument) => argument.startsWith('--probe='))
   ?.slice(8)
 const demo = args.includes('--demo')
+const payments = args.includes('--payments')
+if (demo && payments) throw new Error('Choose either demo or payment browsers')
 const browserArgs = args.filter(
-  (argument) => !argument.startsWith('--probe=') && argument !== '--demo',
+  (argument) =>
+    !argument.startsWith('--probe=') &&
+    argument !== '--demo' &&
+    argument !== '--payments',
 )
 if (diagnostics && !['setup', 'interrupt', 'assertion'].includes(diagnostics))
   throw new Error('Unknown harness probe')
@@ -94,12 +99,13 @@ try {
   const port = await availablePort()
   const origin = `http://127.0.0.1:${port}`
   const env = childEnvironment(resources, origin)
-  if (demo) {
-    // The demo starts the stand-in itself. Share its settings with the web app.
+  if (demo || payments) {
+    // The demo or browser worker owns the stand-in. Share only test settings.
     env.RAZORPAY_KEY_ID = 'rzp_test_ecokartdemo'
     env.RAZORPAY_KEY_SECRET = resources.id + '-test-key'
     env.RAZORPAY_WEBHOOK_SECRET = resources.id + '-test-webhook'
     env.RAZORPAY_API_URL = `http://127.0.0.1:${await availablePort(port + 1)}`
+    if (payments) env.E2E_PAYMENTS = '1'
   }
   env.E2E_RESULTS_DIR = join(runDir, 'test-results')
   env.E2E_REPORT_DIR = join(runDir, 'playwright-report')
