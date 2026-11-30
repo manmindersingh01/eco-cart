@@ -787,22 +787,105 @@ describe('the Razorpay webhook', () => {
     expect(stored).toEqual([])
   })
 
-  test('records a failed attempt and leaves the order waiting', async () => {
+  test('keeps the reservation after a decline and confirms the same order once on retry', async () => {
     const buyer = await newBuyer()
     const { variant } = await newItem()
-    await addToCart(buyer, variant.id)
+    const coupon = await createTestCoupon(owner, adminId)
+    await addToCart(buyer, variant.id, 2)
+    await applyCoupon(
+      web,
+      buyer.context,
+      photos,
+      { code: coupon.code },
+      randomUUID(),
+    )
     const placed = await checkout(buyer, 'razorpay')
+    const orderId = placed.order.id
+    const gatewayId = placed.payment!.razorpayOrderId
+    const couponUses = async () =>
+      (
+        await owner
+          .select({ count: coupons.usedCount })
+          .from(coupons)
+          .where(eq(coupons.id, coupon.id))
+      )[0]!.count
+    expect(await stockOf(variant.id)).toBe(3)
+    expect(await couponUses()).toBe(1)
     const declined = fake.pay(placed.payment!.razorpayOrderId, {
       status: 'failed',
     })
-    expect(await deliver(fake.webhook('payment.failed', declined))).toBe(
-      'failure_recorded',
-    )
+    const failure = fake.webhook('payment.failed', declined)
+    expect(await deliver(failure)).toBe('failure_recorded')
+    expect(await deliver(failure)).toBe('replay')
     expect(await paymentOf(placed.order.id)).toMatchObject({
       status: 'created',
       failureReason: 'Your bank declined the payment',
+      providerPaymentId: null,
+      providerOrderId: gatewayId,
     })
     expect((await orderRow(placed.order.id)).status).toBe('pending_payment')
+    await expect(
+      confirmCheckoutPayment(
+        web,
+        { queue, razorpay },
+        buyer.context,
+        fake.checkoutReturn(declined),
+      ),
+    ).rejects.toThrow(ConflictError)
+    expect(await stockOf(variant.id)).toBe(3)
+    expect(await couponUses()).toBe(1)
+    expect(await ledgerOf(orderId)).toEqual([])
+    expect(await invoicesOf(orderId)).toEqual([])
+    expect(await emailsTo(buyer.account.email!)).toEqual([])
+
+    const paid = fake.pay(gatewayId, { method: 'card' })
+    expect(paid.id).not.toBe(declined.id)
+    expect(paid.amount).toBe(90_000)
+    expect(paid.order_id).toBe(gatewayId)
+    const result = await confirmCheckoutPayment(
+      web,
+      { queue, razorpay },
+      buyer.context,
+      fake.checkoutReturn(paid),
+    )
+    expect(result).toMatchObject({ orderId, status: 'confirmed' })
+    expect(await deliver(fake.webhook('payment.captured', paid))).toBe(
+      'already_confirmed',
+    )
+    // A delayed failure for the earlier attempt must not replace the captured payment.
+    expect(await deliver(fake.webhook('payment.failed', declined))).toBe(
+      'failure_recorded',
+    )
+    expect(await paymentOf(orderId)).toMatchObject({
+      status: 'captured',
+      failureReason: null,
+      providerOrderId: gatewayId,
+      providerPaymentId: paid.id,
+      amountPaise: 90_000,
+      method: 'card',
+    })
+    expect((await orderRow(orderId)).status).toBe('confirmed')
+    expect(await stockOf(variant.id)).toBe(3)
+    expect(await couponUses()).toBe(1)
+    expect(await ledgerOf(orderId)).toEqual([
+      { sellerId: pune.id, entryType: 'sale', amountPaise: 90_000 },
+      { sellerId: pune.id, entryType: 'commission', amountPaise: -9_000 },
+    ])
+    expect(await invoicesOf(orderId)).toHaveLength(1)
+    expect(
+      (await emailsTo(buyer.account.email!)).map((email) => email.template),
+    ).toEqual(['order_placed', 'payment_received'])
+    expect(
+      await owner
+        .select({ id: orderEvents.id })
+        .from(orderEvents)
+        .where(
+          and(
+            eq(orderEvents.orderId, orderId),
+            eq(orderEvents.eventType, 'paid'),
+          ),
+        ),
+    ).toHaveLength(1)
   })
 
   test('is not there while online payment is switched off', async () => {

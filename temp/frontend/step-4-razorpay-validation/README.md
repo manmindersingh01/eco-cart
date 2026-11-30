@@ -3,7 +3,7 @@
 Created 1 December 2026 after the user reported registering the Test Mode webhook.
 This phase contains eight focused tasks for the implemented payment journey.
 Scope revised at the user's request on 1 December 2026 to automatically executable checks only.
-Tasks 01 and 02 are complete against this revised automated scope; tasks 03-08 remain planned.
+Tasks 01-03 are complete against this revised automated scope; tasks 04-08 remain planned.
 Actual provider checkout, dashboard configuration and delivery are outside this phase and remain unverified.
 
 ## Start here
@@ -20,7 +20,7 @@ Ask the project lead before changing an agreed business rule.
 | --- | --- | --- | --- |
 | [01](01-readiness-and-webhook.md) | Configuration, tunnel and automated readiness | None | complete |
 | [02](02-success-and-totals.md) | Successful controlled payment and exact totals | 01 | complete |
-| [03](03-declines-and-retry.md) | Failed attempts and successful retry | 02 | planned |
+| [03](03-declines-and-retry.md) | Failed attempts and successful retry | 02 | complete |
 | [04](04-dismissal-and-resume.md) | Closing checkout, Pay now and uncertain confirmation | 02 | planned |
 | [05](05-webhook-and-confirmation-safety.md) | Signatures, ownership, duplicates and event order | 01, 02 | planned |
 | [06](06-expiry-stock-and-failures.md) | Expiry, late capture, stock, coupons and gateway failure | 02, 05 | planned |
@@ -111,4 +111,7 @@ Payment and refund business rules remain unchanged.
 Branch: codex/step-4-razorpay-validation.
 Task 02 passed 52 core payment/invoice tests, 20 HTTP route tests, 4 harness tests, the isolated API walkthrough (24 passes and one expected AI skip), lint, typecheck and all three Chrome payment projects.
 See task 02 for commands, failure reproduction, helper fixes, cleanup and coverage limits.
-Next: task 03, controlled failed attempts and successful retry.
+Task 03 passed 52 core payment/invoice tests, 20 HTTP route tests, lint, typecheck and all six Chrome payment journeys.
+Its decline/retry checks cover the same gateway order and amount, one stock/coupon reservation, no premature accounting and one final capture with its invoice and ledger effects.
+See task 03 for commands, browser evidence and the boundary between simulated provider callbacks and actual provider behaviour.
+Next: task 04, simulated dismissal, Pay now and uncertain confirmation.

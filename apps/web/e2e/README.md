@@ -52,6 +52,8 @@ The redacted command summary belongs in task evidence, while raw local output is
 The browser worker starts `startFakeRazorpay` using the launcher's loopback address and generated test secrets.
 Only the external checkout script is simulated; EcoKart checkout, confirmation, webhook, order and invoice endpoints run normally against the disposable database and real worker.
 The success journey checks the amount passed to checkout, keyboard activation, two sellers, callback confirmation, signed notification replay, private PDF downloads and seller/admin visibility.
+The decline journey sends a signed failed-attempt notification, simulates closing the provider window and checks EcoKart's pending order and Pay now recovery.
+Its successful retry reuses the same gateway order and amount, reserves no extra stock and creates one invoice.
 Set `E2E_CHROME=1` to run installed Chrome at desktop, medium and phone sizes.
 The payment file is skipped by ordinary browser runs, which keep online payment disabled.
 This proves EcoKart's integration around the provider callbacks, not the actual Razorpay iframe, bank response or dashboard delivery.
