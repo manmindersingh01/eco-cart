@@ -3,7 +3,7 @@
 Created 1 December 2026 after the user reported registering the Test Mode webhook.
 This phase contains eight focused tasks for the implemented payment journey.
 Scope revised at the user's request on 1 December 2026 to automatically executable checks only.
-Tasks 01-07 are complete against this revised automated scope; task 08 remains planned.
+Tasks 01-08 are complete against this revised automated scope.
 Actual provider checkout, dashboard configuration and delivery are outside this phase and remain unverified.
 
 ## Start here
@@ -25,7 +25,7 @@ Ask the project lead before changing an agreed business rule.
 | [05](05-webhook-and-confirmation-safety.md) | Signatures, ownership, duplicates and event order | 01, 02 | complete |
 | [06](06-expiry-stock-and-failures.md) | Expiry, late capture, stock, coupons and gateway failure | 02, 05 | complete |
 | [07](07-cancellation-and-refunds.md) | Cancellation, returns and controlled refund recording | 02, 05 | complete |
-| [08](08-final-payment-verification.md) | Final regression checks and payment result report | 01-07 | planned |
+| [08](08-final-payment-verification.md) | Final regression checks and payment result report | 01-07 | complete |
 
 Start task 02 using task 01's recorded passing automated readiness evidence in commit 1244477.
 Tasks 03-07 can be batched after their prerequisites, with separate test orders and evidence.
@@ -132,4 +132,11 @@ It adds complete state snapshots around rejected refund records and concurrent r
 All refund references and bank-transfer records were synthetic; no actual money moved.
 See task 07 for commands, browser evidence, cleanup and coverage limits.
 No production code or UI changed in task 07.
-Next: task 08, the final automated payment verification gate.
+Task 08 completed the final gate against runtime candidate 08236e0 on 2 December 2026.
+pnpm check passed formatting, lint, typecheck, all 1,318 tests across 135 files and the production build.
+The isolated API walkthrough passed 24 required steps with one expected AI-disabled skip on repeat.
+Its first run's unexplained fetch failure in the final payout/statement step remains recorded as a test stability observation.
+All 15 focused payment and all 9 cancellation/return/refund cases passed in Chrome at the three agreed sizes, with disposable resources cleaned.
+See [task 08](08-final-payment-verification.md) for commands, run references, case mapping and limits.
+No production code or UI changed in task 08.
+This completes the automated phase; actual provider payments, delivery, dashboard settings, refunds and production sign-off remain unverified outside it.
