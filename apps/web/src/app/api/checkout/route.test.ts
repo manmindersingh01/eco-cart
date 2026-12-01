@@ -26,6 +26,7 @@ import { signInWithEmail } from '@/testing/sign-in'
 import { POST as addItem } from '../cart/items/route'
 import { GET as resumePayment } from '../account/orders/[id]/payment/route'
 import { POST as cancelOrder } from '../account/orders/[id]/cancel/route'
+import { GET as adminOrder } from '../admin/orders/[id]/route'
 import { POST as webhook } from '../webhooks/razorpay/route'
 import { POST as confirmPayment } from './payment/route'
 import { GET as getOptions, POST as placeOrder } from './route'
@@ -342,6 +343,101 @@ async function pendingOrder() {
 }
 
 describe('paying online', () => {
+  test.each(['expiry', 'buyer cancellation'] as const)(
+    'late capture after %s is recorded for refund without fulfilment',
+    async (ending) => {
+      const { cookie, placed, variantId, user } = await pendingOrder()
+      const orderId = placed.order.id
+      let cancelled: boolean
+      if (ending === 'expiry') {
+        await owner
+          .update(schema.orders)
+          .set({ createdAt: new Date(Date.now() - 45 * 60_000) })
+          .where(eq(schema.orders.id, orderId))
+        cancelled = (await expireUnpaidOrders(getDatabase())).includes(
+          placed.order.orderNumber,
+        )
+      } else {
+        cancelled =
+          (
+            await cancelOrder(
+              apiRequest(`/account/orders/${orderId}/cancel`, {
+                method: 'POST',
+                cookie,
+                body: {},
+              }),
+              withId(orderId),
+            )
+          ).status === 200
+      }
+      expect(cancelled).toBe(true)
+      expect(await expireUnpaidOrders(getDatabase())).not.toContain(
+        placed.order.orderNumber,
+      )
+      const paid = fake.pay(placed.payment.razorpayOrderId)
+      const event = fake.webhook('payment.captured', paid)
+      const received = await deliver(event)
+      expect(received.status).toBe(200)
+      expect(await received.json()).toEqual({ outcome: 'needs_refund' })
+      expect(await (await deliver(event)).json()).toEqual({ outcome: 'replay' })
+      expect(
+        await (await deliver(fake.webhook('order.paid', paid))).json(),
+      ).toEqual({ outcome: 'already_confirmed' })
+      const returned = await confirmPayment(
+        apiRequest('/checkout/payment', {
+          method: 'POST',
+          cookie,
+          body: fake.checkoutReturn(paid),
+        }),
+      )
+      expect(returned.status).toBe(200)
+      expect(await returned.json()).toMatchObject({
+        orderId,
+        status: 'cancelled',
+      })
+      const admin = await createTestUser(owner, 'admin')
+      const adminCookie = await signInWithEmail(owner, admin.email)
+      const review = await adminOrder(
+        apiRequest(`/admin/orders/${orderId}`, { cookie: adminCookie }),
+        withId(orderId),
+      )
+      expect(review.status).toBe(200)
+      expect(await review.json()).toMatchObject({
+        order: {
+          status: 'cancelled',
+          needsRefund: true,
+          paymentState: 'refund_due',
+        },
+      })
+      const state = await commerceState(orderId, variantId, user.email)
+      expect(state.stock[0]?.stock).toBe(5)
+      expect(state.payment[0]).toMatchObject({
+        status: 'captured',
+        providerPaymentId: paid.id,
+        amountPaise: 100_000,
+      })
+      expect(state.ledger).toEqual([])
+      expect(state.invoices).toEqual([])
+      expect(
+        state.emails.filter((email) =>
+          ['order_placed', 'payment_received'].includes(email.template),
+        ),
+      ).toEqual([])
+      expect(
+        (
+          await resumePayment(
+            apiRequest(`/account/orders/${orderId}/payment`, { cookie }),
+            withId(orderId),
+          )
+        ).status,
+      ).toBe(409)
+      expect(await expireUnpaidOrders(getDatabase())).not.toContain(
+        placed.order.orderNumber,
+      )
+      expect(await commerceState(orderId, variantId, user.email)).toEqual(state)
+    },
+  )
+
   test.each(invalidWebhooks)(
     '$name cannot change commerce state',
     async (example) => {

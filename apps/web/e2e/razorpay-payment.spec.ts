@@ -34,6 +34,179 @@ const invoiceList = z.object({
   invoices: z.array(z.object({ id: z.string() })),
 })
 
+test('RP06 gateway failure and duplicate checkout recover, while late capture requires refund', async ({
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(240_000)
+  await page.context().setExtraHTTPHeaders({
+    'x-forwarded-for': `198.18.${randomInt(256)}.${randomInt(1, 255)}`,
+  })
+  const data = z
+    .object({
+      orderProducts: z.record(
+        z.string(),
+        z.object({ firstVariantId: z.string() }),
+      ),
+    })
+    .parse(JSON.parse(process.env.E2E_FIXTURES!)).orderProducts[
+    info.project.name
+  ]!
+  const cartSchema = z.object({
+    cart: z.object({
+      totalPaise: z.number(),
+      lines: z.array(
+        z.object({
+          variantId: z.string(),
+          quantity: z.number(),
+          maxQuantity: z.number(),
+        }),
+      ),
+    }),
+  })
+  const cart = async () =>
+    cartSchema.parse(await (await page.request.get('/api/cart')).json()).cart
+  await signIn(page)
+  expect(
+    (
+      await page.request.post('/api/cart/items', {
+        data: { variantId: data.firstVariantId, quantity: 1 },
+      })
+    ).status(),
+  ).toBe(200)
+  const before = await cart()
+  const addressResponse = await page.request.post('/api/account/addresses', {
+    data: {
+      fullName: 'Failure recovery buyer',
+      phone: '+919812345678',
+      line1: '14 Lake Road',
+      city: 'Pune',
+      stateCode: '27',
+      pincode: '411001',
+    },
+  })
+  expect(addressResponse.status()).toBe(201)
+  const address = z
+    .object({ address: z.object({ id: z.string() }) })
+    .parse(await addressResponse.json()).address
+  const gatewayCount = provider.orders.size
+  const checkout = () =>
+    page.request.post('/api/checkout', {
+      data: {
+        addressId: address.id,
+        paymentMethod: 'razorpay',
+        expectedTotalPaise: before.totalPaise,
+      },
+    })
+  provider.failNextOrder(500)
+  const failed = await checkout()
+  expect(failed.status()).toBe(503)
+  expect(await failed.json()).toMatchObject({
+    error:
+      'Online payment could not be started. Your cart is as it was; please try again, or choose cash on delivery.',
+  })
+  expect(await cart()).toEqual(before)
+  expect(provider.orders.size).toBe(gatewayCount)
+  const attempts = await Promise.all([checkout(), checkout()])
+  expect(
+    attempts.map((response) => response.status()).toSorted((a, b) => a - b),
+  ).toEqual([201, 409])
+  const placedResponse = attempts.find((response) => response.status() === 201)!
+  const { order, payment } = z
+    .object({
+      order: z.object({ id: z.string() }),
+      payment: z.object({
+        razorpayOrderId: z.string(),
+        amountPaise: z.number(),
+      }),
+    })
+    .parse(await placedResponse.json())
+  expect(payment.amountPaise).toBe(before.totalPaise)
+  expect(provider.orders.size).toBe(gatewayCount + 1)
+  expect((await cart()).lines).toHaveLength(0)
+  const history = z
+    .object({ items: z.array(z.object({ status: z.string() })) })
+    .parse(await (await page.request.get('/api/account/orders')).json()).items
+  expect(history.map((entry) => entry.status).toSorted()).toEqual([
+    'cancelled',
+    'pending_payment',
+  ])
+  expect((await checkout()).status()).toBe(409)
+  expect(
+    (
+      await page.request.post(`/api/account/orders/${order.id}/cancel`, {
+        data: {},
+      })
+    ).status(),
+  ).toBe(200)
+  expect(
+    (
+      await page.request.get(`/api/account/orders/${order.id}/payment`)
+    ).status(),
+  ).toBe(409)
+  expect(
+    (
+      await page.request.post('/api/cart/items', {
+        data: { variantId: data.firstVariantId, quantity: 1 },
+      })
+    ).status(),
+  ).toBe(200)
+  expect(await cart()).toEqual(before)
+  const late = provider.pay(payment.razorpayOrderId)
+  const event = provider.webhook('payment.captured', late)
+  const delivery = {
+    maxRetries: 2,
+    data: event.rawBody,
+    headers: {
+      'content-type': 'application/json',
+      'x-razorpay-signature': event.signature,
+      'x-razorpay-event-id': event.eventId,
+    },
+  }
+  const received = await page.request.post('/api/webhooks/razorpay', delivery)
+  expect(received.status()).toBe(200)
+  expect(['needs_refund', 'replay']).toContain(
+    z.object({ outcome: z.string() }).parse(await received.json()).outcome,
+  )
+  expect(
+    await (await page.request.post('/api/webhooks/razorpay', delivery)).json(),
+  ).toEqual({ outcome: 'replay' })
+  expect(
+    orderDetail.parse(
+      await (await page.request.get(`/api/account/orders/${order.id}`)).json(),
+    ).order,
+  ).toMatchObject({ status: 'cancelled', paymentState: 'refund_due' })
+  expect(
+    invoiceList.parse(
+      await (
+        await page.request.get(`/api/invoices?orderId=${order.id}`)
+      ).json(),
+    ).invoices,
+  ).toHaveLength(0)
+  expect(await cart()).toEqual(before)
+  const adminContext = await browser.newContext({
+    baseURL: process.env.E2E_BASE_URL,
+    extraHTTPHeaders: {
+      'x-forwarded-for': `198.18.${randomInt(256)}.${randomInt(1, 255)}`,
+    },
+  })
+  try {
+    const admin = await adminContext.newPage()
+    await signIn(admin, fixturesFor(info.project.name).adminEmail)
+    const review = await admin.request.get(`/api/admin/orders/${order.id}`)
+    expect(review.status()).toBe(200)
+    expect(await review.json()).toMatchObject({
+      order: {
+        status: 'cancelled',
+        needsRefund: true,
+        paymentState: 'refund_due',
+      },
+    })
+  } finally {
+    await adminContext.close()
+  }
+})
+
 test('RP05 HTTP confirmations enforce ownership and converge in either order or concurrently', async ({
   page,
   browser,

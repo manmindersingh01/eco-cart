@@ -679,6 +679,25 @@ describe('paying online', () => {
       .from(cartItems)
       .where(eq(cartItems.cartId, cart!.id))
     expect(items).toEqual([{ quantity: 2 }])
+    const retried = await checkout(buyer, 'razorpay')
+    expect(retried.order.status).toBe('pending_payment')
+    expect(await stockOf(variant.id)).toBe(3)
+    expect(
+      (
+        await owner
+          .select({ count: coupons.usedCount })
+          .from(coupons)
+          .where(eq(coupons.id, coupon.id))
+      )[0]?.count,
+    ).toBe(1)
+    expect(
+      await owner
+        .select({ id: orders.id })
+        .from(orders)
+        .where(eq(orders.userId, buyer.context.userId)),
+    ).toHaveLength(2)
+    expect(await ledgerOf(retried.order.id)).toEqual([])
+    expect(await invoicesOf(retried.order.id)).toEqual([])
   })
 
   test('is refused while online payment is switched off', async () => {
@@ -1006,16 +1025,22 @@ describe('unpaid orders', () => {
     const placed = await checkout(buyer, 'razorpay')
     expect(await stockOf(variant.id)).toBe(3)
 
-    const early = await expireUnpaidOrders(
-      web,
-      new Date(Date.now() + 29 * 60_000),
-    )
+    const now = new Date()
+    await owner
+      .update(orders)
+      .set({ createdAt: new Date(now.getTime() - 29 * 60_000) })
+      .where(eq(orders.id, placed.order.id))
+    const early = await expireUnpaidOrders(web, now)
     expect(early).not.toContain(placed.order.orderNumber)
-    const late = await expireUnpaidOrders(
-      web,
-      new Date(Date.now() + 31 * 60_000),
-    )
+    await owner
+      .update(orders)
+      .set({ createdAt: new Date(now.getTime() - 31 * 60_000) })
+      .where(eq(orders.id, placed.order.id))
+    const late = await expireUnpaidOrders(web, now)
     expect(late).toContain(placed.order.orderNumber)
+    expect(await expireUnpaidOrders(web, now)).not.toContain(
+      placed.order.orderNumber,
+    )
 
     expect(await orderRow(placed.order.id)).toMatchObject({
       status: 'cancelled',
@@ -1034,13 +1059,15 @@ describe('unpaid orders', () => {
 
     // The money arrives after all: kept, and flagged for a refund.
     const paid = fake.pay(placed.payment!.razorpayOrderId)
-    expect(
-      await handleRazorpayWebhook(
-        web,
-        { queue, razorpay },
-        fake.webhook('payment.captured', paid),
-      ),
-    ).toBe('needs_refund')
+    const captured = fake.webhook('payment.captured', paid)
+    expect(await deliver(captured)).toBe('needs_refund')
+    expect(await deliver(captured)).toBe('replay')
+    expect(await deliver(fake.webhook('order.paid', paid))).toBe(
+      'already_confirmed',
+    )
+    expect(await expireUnpaidOrders(web, now)).not.toContain(
+      placed.order.orderNumber,
+    )
     expect((await orderRow(placed.order.id)).status).toBe('cancelled')
     expect(await paymentOf(placed.order.id)).toMatchObject({
       status: 'captured',
@@ -1056,6 +1083,21 @@ describe('unpaid orders', () => {
       )
     expect(flags).toHaveLength(1)
     expect(await ledgerOf(placed.order.id)).toEqual([])
+    expect(await invoicesOf(placed.order.id)).toEqual([])
+    expect(await stockOf(variant.id)).toBe(5)
+    expect(
+      (
+        await owner
+          .select({ count: coupons.usedCount })
+          .from(coupons)
+          .where(eq(coupons.id, coupon.id))
+      )[0]?.count,
+    ).toBe(0)
+    expect(
+      (await emailsTo(buyer.account.email!)).filter((email) =>
+        ['order_placed', 'payment_received'].includes(email.template),
+      ),
+    ).toEqual([])
   })
 })
 
@@ -1126,6 +1168,66 @@ describe('what checkout refuses', () => {
 })
 
 describe('buyers racing each other', () => {
+  test('duplicate submissions of the same cart reserve stock and coupon once', async () => {
+    const buyer = await newBuyer()
+    const { product, variant } = await newItem({ stock: 5 })
+    const coupon = await createTestCoupon(owner, adminId, { minOrderPaise: 0 })
+    await addToCart(buyer, variant.id, 2)
+    await applyCoupon(
+      web,
+      buyer.context,
+      photos,
+      { code: coupon.code },
+      randomUUID(),
+    )
+    const gatewayCount = fake.orders.size
+    const hold = await holdRows(owner, products, products.id, [product.id])
+    const attempts = [checkout(buyer, 'razorpay'), checkout(buyer, 'razorpay')]
+    for (const attempt of attempts) attempt.catch(() => {})
+    try {
+      await waitUntil(
+        async () => (await sessionsWaitingOn(owner, hold.pid)) === 2,
+      )
+    } finally {
+      hold.release()
+      await hold.finished
+    }
+    const results = await Promise.allSettled(attempts)
+    expect(results.map((result) => result.status).toSorted()).toEqual([
+      'fulfilled',
+      'rejected',
+    ])
+    expect(
+      results.find((result) => result.status === 'rejected')?.reason,
+    ).toEqual(new ConflictError('Your cart is empty'))
+    expect(
+      await owner
+        .select({ status: orders.status })
+        .from(orders)
+        .where(eq(orders.userId, buyer.context.userId)),
+    ).toEqual([{ status: 'pending_payment' }])
+    expect(await stockOf(variant.id)).toBe(3)
+    expect(
+      (
+        await owner
+          .select({ count: coupons.usedCount })
+          .from(coupons)
+          .where(eq(coupons.id, coupon.id))
+      )[0]?.count,
+    ).toBe(1)
+    expect(fake.orders.size).toBe(gatewayCount + 1)
+    await expect(checkout(buyer, 'razorpay')).rejects.toThrow(
+      new ConflictError('Your cart is empty'),
+    )
+    expect(fake.orders.size).toBe(gatewayCount + 1)
+    expect(
+      await owner
+        .select({ quantity: orderItems.quantity })
+        .from(orderItems)
+        .where(eq(orderItems.variantId, variant.id)),
+    ).toEqual([{ quantity: 2 }])
+  })
+
   test('only one of two buyers gets the last unit', async () => {
     const { product, variant } = await newItem({ stock: 1 })
     const asha = await newBuyer()

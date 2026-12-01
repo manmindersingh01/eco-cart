@@ -60,6 +60,8 @@ Only that test's explicitly expected HTTP error is allowed in console monitoring
 The RP05 HTTP journey checks browser-first, webhook-first and simultaneous confirmation through the real server, plus cross-buyer refusal, signature-before-JSON rejection and delayed failure delivery.
 Run only that API-focused journey with `pnpm test:e2e:payments --grep=RP05`.
 It does not make new responsive UI claims; the existing payment journeys cover the UI.
+The RP06 HTTP journey injects a real stand-in gateway error, checks the restored cart, submits checkout twice and verifies that late capture after cancellation remains refund due to the administrator.
+Run it with `pnpm test:e2e:payments --grep=RP06`.
 Set `E2E_CHROME=1` to run installed Chrome at desktop, medium and phone sizes.
 The payment file is skipped by ordinary browser runs, which keep online payment disabled.
 This proves EcoKart's integration around the provider callbacks, not the actual Razorpay iframe, bank response or dashboard delivery.

@@ -3,7 +3,7 @@
 Created 1 December 2026 after the user reported registering the Test Mode webhook.
 This phase contains eight focused tasks for the implemented payment journey.
 Scope revised at the user's request on 1 December 2026 to automatically executable checks only.
-Tasks 01-05 are complete against this revised automated scope; tasks 06-08 remain planned.
+Tasks 01-06 are complete against this revised automated scope; tasks 07-08 remain planned.
 Actual provider checkout, dashboard configuration and delivery are outside this phase and remain unverified.
 
 ## Start here
@@ -23,7 +23,7 @@ Ask the project lead before changing an agreed business rule.
 | [03](03-declines-and-retry.md) | Failed attempts and successful retry | 02 | complete |
 | [04](04-dismissal-and-resume.md) | Closing checkout, Pay now and uncertain confirmation | 02 | complete |
 | [05](05-webhook-and-confirmation-safety.md) | Signatures, ownership, duplicates and event order | 01, 02 | complete |
-| [06](06-expiry-stock-and-failures.md) | Expiry, late capture, stock, coupons and gateway failure | 02, 05 | planned |
+| [06](06-expiry-stock-and-failures.md) | Expiry, late capture, stock, coupons and gateway failure | 02, 05 | complete |
 | [07](07-cancellation-and-refunds.md) | Cancellation, returns and controlled refund recording | 02, 05 | planned |
 | [08](08-final-payment-verification.md) | Final regression checks and payment result report | 01-07 | planned |
 
@@ -122,4 +122,9 @@ Task 05 passed 53 core tests, 44 web route/API-client tests, lint, typecheck and
 It verifies malformed and mismatched requests preserve commerce state, and sequential or concurrent confirmation creates one accounting/invoice set.
 See task 05 for the exact invalid-request outcomes, intentional review records, cleanup and coverage limits.
 No production code or UI changed in task 05.
-Next: task 06, expiry, stock and gateway failures.
+Task 06 passed 71 core tests, 46 web route/API-client tests, lint, typecheck and all three focused real-server HTTP projects.
+It verifies compensation and retry, repeated expiry, same-cart duplicate submissions, existing stock/coupon races and refund-due visibility after late capture.
+The expiry test now ages only its own fixture instead of advancing the job clock over other tests' orders.
+See task 06 for commands, observed state changes, cleanup and automated coverage limits.
+No production code or UI changed in task 06.
+Next: task 07, cancellation and controlled refund recording.
