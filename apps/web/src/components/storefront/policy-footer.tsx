@@ -1,5 +1,6 @@
 import { CONTENT_PAGES, CONTENT_SLUGS, NotConfiguredError } from '@ecokart/core'
 import Link from 'next/link'
+import { connection } from 'next/server'
 import { Suspense } from 'react'
 import { readCompanyDetails } from '@/lib/storefront'
 
@@ -35,6 +36,9 @@ export function PolicyFooter() {
 }
 
 export async function CompanyDetails() {
+  // Read at request time: the footer is in the storefront layout, so
+  // without this `next build` prerenders it and needs the database.
+  await connection()
   let company
   try {
     company = await readCompanyDetails()

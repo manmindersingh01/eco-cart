@@ -5,6 +5,7 @@ import {
   type RequestArea,
   type RequestContext,
 } from '@ecokart/core'
+import { connection } from 'next/server'
 import { getAuth } from './auth'
 import { getDatabase } from './db'
 
@@ -26,6 +27,10 @@ export async function getRequestContext(
   area: RequestArea = 'buyer',
   options: { applicants?: boolean } = {},
 ): Promise<{ session: Session | null; context: RequestContext }> {
+  // Better Auth reads the clock and random bytes while it checks the
+  // session, which Next.js refuses while prerendering, even after
+  // `headers()`, so a page that reads the session renders per request.
+  await connection()
   const session = await getAuth().api.getSession({ headers })
   return {
     session,
