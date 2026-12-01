@@ -6,7 +6,11 @@ import { Button } from '@/components/ui/button'
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
 import { Notice } from '@/components/ui/feedback'
 import { ApiError, apiRequest } from '@/lib/api-client'
-import { payOnline, type OnlinePayment } from '@/lib/razorpay-checkout'
+import {
+  payOnline,
+  paymentNote,
+  type OnlinePayment,
+} from '@/lib/razorpay-checkout'
 
 /**
  * What the buyer can do with their order now: pay for an online order that
@@ -49,7 +53,11 @@ export function OrderActions({
       if (outcome.kind === 'unchecked' || outcome.kind === 'unavailable') {
         setProblem(outcome.message)
       }
-      if (outcome.kind !== 'closed') router.refresh()
+      // A retry replaces an earlier dismissal message with its current outcome.
+      router.replace(
+        `/account/orders/${orderId}?payment=${paymentNote(outcome)}`,
+        { scroll: false },
+      )
     } catch (cause) {
       failed(cause)
       // A 409 means the order changed meanwhile, for example it expired.

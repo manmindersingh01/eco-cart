@@ -1,4 +1,10 @@
-import { createDatabase, createPool, requireEnv, schema } from '@ecokart/core'
+import {
+  createDatabase,
+  createPool,
+  expireUnpaidOrders,
+  requireEnv,
+  schema,
+} from '@ecokart/core'
 import {
   createTestAddress,
   createTestCategory,
@@ -12,11 +18,13 @@ import {
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { z } from 'zod'
-import { closePool } from '@/lib/db'
+import { closePool, getDatabase } from '@/lib/db'
 import { closeJobQueue } from '@/lib/queue'
-import { apiRequest } from '@/testing/requests'
+import { apiRequest, withId } from '@/testing/requests'
 import { signInWithEmail } from '@/testing/sign-in'
 import { POST as addItem } from '../cart/items/route'
+import { GET as resumePayment } from '../account/orders/[id]/payment/route'
+import { POST as cancelOrder } from '../account/orders/[id]/cancel/route'
 import { POST as webhook } from '../webhooks/razorpay/route'
 import { POST as confirmPayment } from './payment/route'
 import { GET as getOptions, POST as placeOrder } from './route'
@@ -214,6 +222,119 @@ async function pendingOrder() {
 }
 
 describe('paying online', () => {
+  test('Pay now reuses the buyer payment and enforces account ownership', async () => {
+    const { cookie, placed, variantId } = await pendingOrder()
+    const path = `/account/orders/${placed.order.id}/payment`
+    const count = fake.orders.size
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await resumePayment(
+        apiRequest(path, { cookie }),
+        withId(placed.order.id),
+      )
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({ payment: placed.payment })
+    }
+    const stranger = await buyerWithCart()
+    expect(
+      (
+        await resumePayment(
+          apiRequest(path, { cookie: stranger.cookie }),
+          withId(placed.order.id),
+        )
+      ).status,
+    ).toBe(404)
+    expect(
+      (await resumePayment(apiRequest(path), withId(placed.order.id))).status,
+    ).toBe(401)
+    expect(
+      (
+        await resumePayment(
+          apiRequest(path, { cookie: sellerCookie }),
+          withId(placed.order.id),
+        )
+      ).status,
+    ).toBe(403)
+    expect(fake.orders.size).toBe(count)
+    const [stock] = await owner
+      .select({ stock: schema.productVariants.stock })
+      .from(schema.productVariants)
+      .where(eq(schema.productVariants.id, variantId))
+    expect(stock?.stock).toBe(3)
+  })
+
+  test.each(['paid', 'cancelled', 'expired'] as const)(
+    'Pay now refuses a %s order without changing its state',
+    async (state) => {
+      const { cookie, placed, variantId } = await pendingOrder()
+      const orderId = placed.order.id
+      let transitioned: boolean
+      if (state === 'paid') {
+        transitioned =
+          (
+            await deliver(
+              fake.webhook(
+                'payment.captured',
+                fake.pay(placed.payment.razorpayOrderId),
+              ),
+            )
+          ).status === 200
+      } else if (state === 'cancelled') {
+        transitioned =
+          (
+            await cancelOrder(
+              apiRequest(`/account/orders/${orderId}/cancel`, {
+                method: 'POST',
+                cookie,
+                body: {},
+              }),
+              withId(orderId),
+            )
+          ).status === 200
+      } else {
+        await owner
+          .update(schema.orders)
+          .set({ createdAt: new Date(Date.now() - 45 * 60_000) })
+          .where(eq(schema.orders.id, orderId))
+        transitioned = (await expireUnpaidOrders(getDatabase())).includes(
+          placed.order.orderNumber,
+        )
+      }
+      expect(transitioned).toBe(true)
+      const read = async () => ({
+        order: (
+          await owner
+            .select()
+            .from(schema.orders)
+            .where(eq(schema.orders.id, orderId))
+        )[0],
+        payment: (
+          await owner
+            .select()
+            .from(schema.payments)
+            .where(eq(schema.payments.orderId, orderId))
+        )[0],
+        stock: (
+          await owner
+            .select({ stock: schema.productVariants.stock })
+            .from(schema.productVariants)
+            .where(eq(schema.productVariants.id, variantId))
+        )[0],
+      })
+      const before = await read()
+      const count = fake.orders.size
+      const response = await resumePayment(
+        apiRequest(`/account/orders/${orderId}/payment`, { cookie }),
+        withId(orderId),
+      )
+      expect(response.status).toBe(409)
+      expect(await response.json()).toEqual({
+        error: 'This order is not waiting for an online payment',
+      })
+      expect(await read()).toEqual(before)
+      expect(fake.orders.size).toBe(count)
+    },
+  )
+
   test('the browser return confirms the order', async () => {
     const { cookie, placed } = await pendingOrder()
     const paid = fake.pay(placed.payment.razorpayOrderId)

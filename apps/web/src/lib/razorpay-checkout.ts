@@ -27,6 +27,18 @@ export type PaymentOutcome =
   /** Razorpay's window could not be opened. */
   | { kind: 'unavailable'; message: string }
 
+/** The order page uses the latest attempt to explain a pending payment. */
+export function paymentNote(outcome: PaymentOutcome): string {
+  if (outcome.kind === 'checked') {
+    return outcome.result.status === 'confirmed'
+      ? 'confirmed'
+      : outcome.result.status === 'pending'
+        ? 'pending'
+        : 'late'
+  }
+  return outcome.kind
+}
+
 type RazorpayResponse = {
   razorpay_order_id: string
   razorpay_payment_id: string

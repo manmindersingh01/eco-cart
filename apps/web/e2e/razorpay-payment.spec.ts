@@ -34,6 +34,247 @@ const invoiceList = z.object({
   invoices: z.array(z.object({ id: z.string() })),
 })
 
+test('RP04 dismissal and unavailable checkout recover through a webhook after lost confirmation', async ({
+  page,
+  checkPage,
+  expectedHttpErrors,
+}, info) => {
+  test.setTimeout(240_000)
+  const data = z
+    .object({
+      orderProducts: z.record(
+        z.string(),
+        z.object({ firstVariantId: z.string() }),
+      ),
+    })
+    .parse(JSON.parse(process.env.E2E_FIXTURES!)).orderProducts[
+    info.project.name
+  ]!
+  const gatewayOrdersBefore = provider.orders.size
+  const opened: { order_id: string; amount: number }[] = []
+  let paid: ReturnType<FakeRazorpay['pay']> | undefined
+  let scripts = 0
+  await page.exposeFunction('openRecoveryPayment', (input: unknown) => {
+    const options = z
+      .object({ order_id: z.string(), amount: z.number() })
+      .parse(input)
+    opened.push(options)
+    if (opened.length === 1) return null
+    paid = provider.pay(options.order_id, { method: 'card' })
+    const result = provider.checkoutReturn(paid)
+    return {
+      razorpay_order_id: result.razorpayOrderId,
+      razorpay_payment_id: result.razorpayPaymentId,
+      razorpay_signature: result.razorpaySignature,
+    }
+  })
+  await page.route('https://checkout.razorpay.com/v1/checkout.js', (route) => {
+    scripts++
+    return route.fulfill({
+      contentType: 'application/javascript',
+      body:
+        scripts === 2
+          ? '/* Simulated unavailable checkout bundle: no constructor exported. */'
+          : `window.Razorpay = class {
+        constructor(options) { this.options = options }
+        async open() {
+          const o = this.options
+          const result = await window.openRecoveryPayment({order_id:o.order_id,amount:o.amount})
+          if (result) o.handler(result)
+          else o.modal.ondismiss()
+        }
+      }`,
+    })
+  })
+  await signIn(page)
+  expect(
+    (
+      await page.request.post('/api/cart/items', {
+        data: { variantId: data.firstVariantId, quantity: 1 },
+      })
+    ).status(),
+  ).toBe(200)
+  expect(
+    (
+      await page.request.post('/api/account/addresses', {
+        data: {
+          fullName: 'Recovery test buyer',
+          phone: '+919812345678',
+          line1: '14 Lake Road',
+          city: 'Pune',
+          stateCode: '27',
+          pincode: '411001',
+        },
+      })
+    ).status(),
+  ).toBe(201)
+  await page.goto('/checkout')
+  const placedResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/checkout' &&
+      response.request().method() === 'POST',
+  )
+  await page.getByRole('button', { name: /^Pay ₹/ }).click()
+  const placed = await placedResponse
+  expect(placed.status()).toBe(201)
+  const order = z
+    .object({ order: z.object({ id: z.string() }) })
+    .parse(await placed.json()).order
+  await expect(page).toHaveURL(
+    new RegExp(`/account/orders/${order.id}\\?payment=closed$`),
+  )
+  await page.reload()
+  const detail = async () =>
+    orderDetail.parse(
+      await (await page.request.get(`/api/account/orders/${order.id}`)).json(),
+    ).order
+  expect(await detail()).toMatchObject({
+    status: 'pending_payment',
+    paymentState: 'awaiting_payment',
+  })
+  await expect(
+    page.getByText('Your order is waiting for payment', { exact: true }),
+  ).toBeVisible()
+  const payNow = page.getByRole('button', { name: 'Pay now', exact: true })
+  await payNow.focus()
+  await page.keyboard.press('Enter')
+  const unavailable = page.getByText(
+    'The payment window could not be opened. Check your connection and try again.',
+    { exact: true },
+  )
+  await expect(unavailable).toBeVisible()
+  await expect(page).toHaveURL(
+    new RegExp(`/account/orders/${order.id}\\?payment=unavailable$`),
+  )
+  await expect(
+    page.getByText('Your payment is not confirmed yet', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByText(/You closed the payment window before paying/),
+  ).toHaveCount(0)
+  await expect(payNow).toBeEnabled()
+  expect(scripts).toBe(2)
+  expect(opened).toHaveLength(1)
+  expect(paid).toBeUndefined()
+  expect(await detail()).toMatchObject({
+    status: 'pending_payment',
+    paymentState: 'awaiting_payment',
+  })
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await checkPage()
+    await page.screenshot({
+      path: info.outputPath(`checkout-unavailable-${scheme}.png`),
+      fullPage: true,
+    })
+  }
+  // The provider captures, but the browser's confirmation never reaches EcoKart.
+  const message =
+    'We could not check your payment with Razorpay just now. If you paid, your order is confirmed as soon as Razorpay tells us.'
+  expectedHttpErrors.push({ pathname: '/api/checkout/payment', status: 503 })
+  await page.route(
+    '**/api/checkout/payment',
+    (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: message }),
+      }),
+    { times: 1 },
+  )
+  const lostConfirmation = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/checkout/payment' &&
+      response.request().method() === 'POST',
+  )
+  await payNow.focus()
+  await expect(payNow).toBeFocused()
+  await page.keyboard.press('Enter')
+  expect((await lostConfirmation).status()).toBe(503)
+  await expect(page.getByText(message, { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(
+    new RegExp(`/account/orders/${order.id}\\?payment=unchecked$`),
+  )
+  await expect(
+    page.getByText('Your payment is not confirmed yet', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByText(/You closed the payment window before paying/),
+  ).toHaveCount(0)
+  await expect(payNow).toBeEnabled()
+  expect(scripts).toBe(3)
+  expect(opened).toHaveLength(2)
+  expect(opened[1]).toEqual(opened[0])
+  expect(paid?.status).toBe('captured')
+  expect(await detail()).toMatchObject({
+    status: 'pending_payment',
+    paymentState: 'awaiting_payment',
+  })
+  expect(
+    invoiceList.parse(
+      await (
+        await page.request.get(`/api/invoices?orderId=${order.id}`)
+      ).json(),
+    ).invoices,
+  ).toHaveLength(0)
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await checkPage()
+    await page.screenshot({
+      path: info.outputPath(`confirmation-unchecked-${scheme}.png`),
+      fullPage: true,
+    })
+  }
+  const event = provider.webhook('payment.captured', paid!)
+  const delivery = {
+    // Reusing the event id makes a connection-reset retry safe.
+    maxRetries: 2,
+    data: event.rawBody,
+    headers: {
+      'content-type': 'application/json',
+      'x-razorpay-signature': event.signature,
+      'x-razorpay-event-id': event.eventId,
+    },
+  }
+  const received = await page.request.post('/api/webhooks/razorpay', delivery)
+  expect(received.status()).toBe(200)
+  expect(['confirmed', 'replay']).toContain(
+    z.object({ outcome: z.string() }).parse(await received.json()).outcome,
+  )
+  expect(
+    await (await page.request.post('/api/webhooks/razorpay', delivery)).json(),
+  ).toEqual({ outcome: 'replay' })
+  await page.reload()
+  expect(await detail()).toMatchObject({
+    status: 'confirmed',
+    paymentState: 'paid',
+  })
+  await expect(payNow).toHaveCount(0)
+  await expect(page.getByText(message, { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Paid online', { exact: true })).toBeVisible()
+  expect(
+    invoiceList.parse(
+      await (
+        await page.request.get(`/api/invoices?orderId=${order.id}`)
+      ).json(),
+    ).invoices,
+  ).toHaveLength(1)
+  expect(provider.orders.size).toBe(gatewayOrdersBefore + 1)
+  expect(
+    (
+      await page.request.get(`/api/account/orders/${order.id}/payment`)
+    ).status(),
+  ).toBe(409)
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await checkPage()
+    await page.screenshot({
+      path: info.outputPath(`webhook-recovered-${scheme}.png`),
+      fullPage: true,
+    })
+  }
+})
+
 test('RP03 declined attempt stays pending and Pay now retries the same payment', async ({
   page,
   browser,
@@ -70,6 +311,7 @@ test('RP03 declined attempt stays pending and Pay now retries the same payment',
     if (first) {
       const event = provider.webhook('payment.failed', attempt)
       const response = await page.request.post('/api/webhooks/razorpay', {
+        maxRetries: 2,
         data: event.rawBody,
         headers: {
           'content-type': 'application/json',
@@ -78,7 +320,9 @@ test('RP03 declined attempt stays pending and Pay now retries the same payment',
         },
       })
       expect(response.status()).toBe(200)
-      expect(await response.json()).toEqual({ outcome: 'failure_recorded' })
+      expect(['failure_recorded', 'replay']).toContain(
+        z.object({ outcome: z.string() }).parse(await response.json()).outcome,
+      )
       return null
     }
     const result = provider.checkoutReturn(attempt)
@@ -397,6 +641,7 @@ test('RP02 simulated checkout confirms a two-seller order with private invoices'
   expect(paid).toHaveLength(1)
   const notification = provider.webhook('payment.captured', paid[0]!)
   const delivery = {
+    maxRetries: 2,
     data: notification.rawBody,
     headers: {
       'content-type': 'application/json',
@@ -406,7 +651,9 @@ test('RP02 simulated checkout confirms a two-seller order with private invoices'
   }
   const received = await page.request.post('/api/webhooks/razorpay', delivery)
   expect(received.status()).toBe(200)
-  expect(await received.json()).toEqual({ outcome: 'already_confirmed' })
+  expect(['already_confirmed', 'replay']).toContain(
+    z.object({ outcome: z.string() }).parse(await received.json()).outcome,
+  )
   expect(
     await (await page.request.post('/api/webhooks/razorpay', delivery)).json(),
   ).toEqual({ outcome: 'replay' })

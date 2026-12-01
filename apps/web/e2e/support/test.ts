@@ -3,8 +3,14 @@ import { AxeBuilder } from '@axe-core/playwright'
 import { test as base, expect, type Page } from '@playwright/test'
 import { z } from 'zod'
 
-export const test = base.extend<{ checkPage: () => Promise<void> }>({
-  checkPage: async ({ page, context }, use) => {
+export const test = base.extend<{
+  checkPage: () => Promise<void>
+  expectedHttpErrors: { pathname: string; status: number }[]
+}>({
+  expectedHttpErrors: async ({ baseURL: _baseURL }, use) => {
+    await use([])
+  },
+  checkPage: async ({ page, context, expectedHttpErrors }, use) => {
     const failures: string[] = []
     const consoleReads: Promise<void>[] = []
     await context.setExtraHTTPHeaders({
@@ -17,6 +23,16 @@ export const test = base.extend<{ checkPage: () => Promise<void> }>({
       // A missing own review is the API's documented empty state (404).
       // These resource errors and explicitly asserted refusals are expected.
       const location = message.location().url
+      const plannedError = expectedHttpErrors.findIndex(
+        ({ pathname, status }) =>
+          location.endsWith(pathname) &&
+          message.text().includes(`status of ${status}`) &&
+          message.text().includes('Failed to load resource'),
+      )
+      if (message.type() === 'error' && plannedError !== -1) {
+        expectedHttpErrors.splice(plannedError, 1)
+        return
+      }
       const expectedRefusal =
         (/Failed to load resource.*400/.test(message.text()) &&
           /\/api\/seller\/products\/[^/]+\/submit$/.test(location)) ||

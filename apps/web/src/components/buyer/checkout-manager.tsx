@@ -11,7 +11,7 @@ import { Button, LinkButton } from '@/components/ui/button'
 import { Card, EmptyState, Notice, Skeleton } from '@/components/ui/feedback'
 import { ApiError, apiRequest } from '@/lib/api-client'
 import { cx } from '@/lib/classes'
-import { payOnline, type PaymentOutcome } from '@/lib/razorpay-checkout'
+import { payOnline, paymentNote } from '@/lib/razorpay-checkout'
 import { formatPrice } from '@/lib/storefront-display'
 
 type Method = 'razorpay' | 'cod'
@@ -32,18 +32,6 @@ async function fetchCart(signal?: AbortSignal): Promise<CartView> {
   })
   announceCartCount(cart.itemCount)
   return cart
-}
-
-/** Where the order page takes the buyer after Razorpay's window. */
-function paymentNote(outcome: PaymentOutcome): string {
-  if (outcome.kind === 'checked') {
-    return outcome.result.status === 'confirmed'
-      ? 'confirmed'
-      : outcome.result.status === 'pending'
-        ? 'pending'
-        : 'late'
-  }
-  return outcome.kind
 }
 
 /**
