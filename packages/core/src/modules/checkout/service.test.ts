@@ -765,6 +765,81 @@ describe('the Razorpay webhook', () => {
     expect(paidEvents).toHaveLength(1)
   })
 
+  test('concurrent browser and duplicate/distinct webhook confirmations account once', async () => {
+    const { buyer, placed, paid } = await pendingOrder()
+    const capture = fake.webhook('payment.captured', paid)
+    const orderPaid = fake.webhook('order.paid', paid)
+    const [first, duplicate, distinct, browser] = await Promise.all([
+      deliver(capture),
+      deliver(capture),
+      deliver(orderPaid),
+      confirmCheckoutPayment(
+        web,
+        { queue, razorpay },
+        buyer.context,
+        fake.checkoutReturn(paid),
+      ),
+    ])
+    expect([first, duplicate]).toContain('replay')
+    expect(
+      [first, duplicate, distinct].every((outcome) =>
+        ['confirmed', 'already_confirmed', 'replay'].includes(outcome),
+      ),
+    ).toBe(true)
+    expect(browser).toMatchObject({
+      orderId: placed.order.id,
+      status: 'confirmed',
+    })
+    expect(await paymentOf(placed.order.id)).toMatchObject({
+      status: 'captured',
+      providerPaymentId: paid.id,
+    })
+    expect(await ledgerOf(placed.order.id)).toEqual([
+      { sellerId: pune.id, entryType: 'sale', amountPaise: 50_000 },
+      { sellerId: pune.id, entryType: 'commission', amountPaise: -5_000 },
+    ])
+    expect(await invoicesOf(placed.order.id)).toHaveLength(1)
+    expect(
+      (await emailsTo(buyer.account.email!)).map((email) => email.template),
+    ).toEqual(['order_placed', 'payment_received'])
+    const [line] = await linesOf(placed.order.id)
+    expect(await stockOf(line!.variantId)).toBe(4)
+    const stored = await owner
+      .select()
+      .from(paymentEvents)
+      .where(
+        inArray(paymentEvents.eventId, [capture.eventId, orderPaid.eventId]),
+      )
+    expect(stored).toHaveLength(2)
+    expect(stored).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          eventId: capture.eventId,
+          signatureValid: true,
+          processedAt: expect.any(Date),
+          error: null,
+        }),
+        expect.objectContaining({
+          eventId: orderPaid.eventId,
+          signatureValid: true,
+          processedAt: expect.any(Date),
+          error: null,
+        }),
+      ]),
+    )
+    expect(
+      await owner
+        .select({ id: orderEvents.id })
+        .from(orderEvents)
+        .where(
+          and(
+            eq(orderEvents.orderId, placed.order.id),
+            eq(orderEvents.eventType, 'paid'),
+          ),
+        ),
+    ).toHaveLength(1)
+  })
+
   test('refuses a delivery whose signature does not match, before reading it', async () => {
     const { placed, paid } = await pendingOrder()
     const captured = fake.webhook('payment.captured', paid)

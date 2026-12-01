@@ -34,6 +34,202 @@ const invoiceList = z.object({
   invoices: z.array(z.object({ id: z.string() })),
 })
 
+test('RP05 HTTP confirmations enforce ownership and converge in either order or concurrently', async ({
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(240_000)
+  await page.context().setExtraHTTPHeaders({
+    'x-forwarded-for': `198.18.${randomInt(256)}.${randomInt(1, 255)}`,
+  })
+  const data = z
+    .object({
+      orderProducts: z.record(
+        z.string(),
+        z.object({ secondVariantId: z.string() }),
+      ),
+    })
+    .parse(JSON.parse(process.env.E2E_FIXTURES!)).orderProducts[
+    info.project.name
+  ]!
+  const otherContext = await browser.newContext({
+    baseURL: process.env.E2E_BASE_URL,
+    extraHTTPHeaders: {
+      'x-forwarded-for': `198.18.${randomInt(256)}.${randomInt(1, 255)}`,
+    },
+  })
+  try {
+    await signIn(page)
+    const other = await otherContext.newPage()
+    await signIn(other)
+    const addressResponse = await page.request.post('/api/account/addresses', {
+      data: {
+        fullName: 'Webhook safety buyer',
+        phone: '+919812345678',
+        line1: '14 Lake Road',
+        city: 'Pune',
+        stateCode: '27',
+        pincode: '411001',
+      },
+    })
+    expect(addressResponse.status()).toBe(201)
+    const address = z
+      .object({ address: z.object({ id: z.string() }) })
+      .parse(await addressResponse.json()).address
+    const gatewayCount = provider.orders.size
+    for (const mode of ['browser_first', 'webhook_first', 'concurrent']) {
+      expect(
+        (
+          await page.request.post('/api/cart/items', {
+            data: { variantId: data.secondVariantId, quantity: 1 },
+          })
+        ).status(),
+      ).toBe(200)
+      const placed = await page.request.post('/api/checkout', {
+        data: { addressId: address.id, paymentMethod: 'razorpay' },
+      })
+      expect(placed.status()).toBe(201)
+      const { order, payment } = z
+        .object({
+          order: z.object({ id: z.string() }),
+          payment: z.object({ razorpayOrderId: z.string() }),
+        })
+        .parse(await placed.json())
+      const paid = provider.pay(payment.razorpayOrderId)
+      const captured = provider.webhook('payment.captured', paid)
+      const orderPaid = provider.webhook('order.paid', paid)
+      const postEvent = (event: ReturnType<FakeRazorpay['webhook']>) =>
+        page.request.post('/api/webhooks/razorpay', {
+          maxRetries: 2,
+          data: event.rawBody,
+          headers: {
+            'content-type': 'application/json',
+            'x-razorpay-signature': event.signature,
+            'x-razorpay-event-id': event.eventId,
+          },
+        })
+      const callback = provider.checkoutReturn(paid)
+      const stranger = await other.request.post('/api/checkout/payment', {
+        data: callback,
+      })
+      expect(stranger.status()).toBe(404)
+      expect(
+        (
+          await other.request.get(`/api/account/orders/${order.id}/payment`)
+        ).status(),
+      ).toBe(404)
+      const unsigned = await page.request.post('/api/webhooks/razorpay', {
+        data: '{',
+        headers: { 'content-type': 'application/json' },
+      })
+      expect(unsigned.status()).toBe(400)
+      expect(await unsigned.json()).toMatchObject({
+        error: 'The webhook signature is not valid',
+      })
+      const pending = orderDetail.parse(
+        await (
+          await page.request.get(`/api/account/orders/${order.id}`)
+        ).json(),
+      ).order
+      expect(pending).toMatchObject({
+        status: 'pending_payment',
+        paymentState: 'awaiting_payment',
+      })
+      expect(
+        invoiceList.parse(
+          await (
+            await page.request.get(`/api/invoices?orderId=${order.id}`)
+          ).json(),
+        ).invoices,
+      ).toHaveLength(0)
+      const confirm = () =>
+        page.request.post('/api/checkout/payment', { data: callback })
+      const requests =
+        mode === 'browser_first'
+          ? [
+              await confirm(),
+              await postEvent(captured),
+              await postEvent(captured),
+              await postEvent(orderPaid),
+            ]
+          : mode === 'webhook_first'
+            ? [
+                await postEvent(captured),
+                await postEvent(orderPaid),
+                await postEvent(captured),
+                await confirm(),
+              ]
+            : await Promise.all([
+                confirm(),
+                postEvent(captured),
+                postEvent(captured),
+                postEvent(orderPaid),
+              ])
+      expect(requests.map((response) => response.status())).toEqual([
+        200, 200, 200, 200,
+      ])
+      const answers = await Promise.all(
+        requests.map(async (response) =>
+          z
+            .object({
+              outcome: z.string().optional(),
+              status: z.string().optional(),
+            })
+            .parse(await response.json()),
+        ),
+      )
+      expect(
+        answers.filter((answer) => answer.status === 'confirmed'),
+      ).toHaveLength(1)
+      expect(
+        answers.filter((answer) => answer.outcome === 'replay').length,
+      ).toBeGreaterThanOrEqual(1)
+      expect(
+        answers.every(
+          (answer) =>
+            answer.status === 'confirmed' ||
+            ['confirmed', 'already_confirmed', 'replay'].includes(
+              answer.outcome ?? '',
+            ),
+        ),
+      ).toBe(true)
+      expect(await (await postEvent(captured)).json()).toEqual({
+        outcome: 'replay',
+      })
+      const declined = provider.pay(payment.razorpayOrderId, {
+        status: 'failed',
+      })
+      const delayed = await postEvent(
+        provider.webhook('payment.failed', declined),
+      )
+      expect(delayed.status()).toBe(200)
+      expect(await delayed.json()).toEqual({ outcome: 'failure_recorded' })
+      expect(
+        orderDetail.parse(
+          await (
+            await page.request.get(`/api/account/orders/${order.id}`)
+          ).json(),
+        ).order,
+      ).toMatchObject({ status: 'confirmed', paymentState: 'paid' })
+      expect(
+        invoiceList.parse(
+          await (
+            await page.request.get(`/api/invoices?orderId=${order.id}`)
+          ).json(),
+        ).invoices,
+      ).toHaveLength(1)
+      expect(
+        (
+          await page.request.get(`/api/account/orders/${order.id}/payment`)
+        ).status(),
+      ).toBe(409)
+    }
+    expect(provider.orders.size).toBe(gatewayCount + 3)
+  } finally {
+    await otherContext.close()
+  }
+})
+
 test('RP04 dismissal and unavailable checkout recover through a webhook after lost confirmation', async ({
   page,
   checkPage,

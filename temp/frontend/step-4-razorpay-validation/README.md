@@ -3,7 +3,7 @@
 Created 1 December 2026 after the user reported registering the Test Mode webhook.
 This phase contains eight focused tasks for the implemented payment journey.
 Scope revised at the user's request on 1 December 2026 to automatically executable checks only.
-Tasks 01-04 are complete against this revised automated scope; tasks 05-08 remain planned.
+Tasks 01-05 are complete against this revised automated scope; tasks 06-08 remain planned.
 Actual provider checkout, dashboard configuration and delivery are outside this phase and remain unverified.
 
 ## Start here
@@ -22,7 +22,7 @@ Ask the project lead before changing an agreed business rule.
 | [02](02-success-and-totals.md) | Successful controlled payment and exact totals | 01 | complete |
 | [03](03-declines-and-retry.md) | Failed attempts and successful retry | 02 | complete |
 | [04](04-dismissal-and-resume.md) | Closing checkout, Pay now and uncertain confirmation | 02 | complete |
-| [05](05-webhook-and-confirmation-safety.md) | Signatures, ownership, duplicates and event order | 01, 02 | planned |
+| [05](05-webhook-and-confirmation-safety.md) | Signatures, ownership, duplicates and event order | 01, 02 | complete |
 | [06](06-expiry-stock-and-failures.md) | Expiry, late capture, stock, coupons and gateway failure | 02, 05 | planned |
 | [07](07-cancellation-and-refunds.md) | Cancellation, returns and controlled refund recording | 02, 05 | planned |
 | [08](08-final-payment-verification.md) | Final regression checks and payment result report | 01-07 | planned |
@@ -118,4 +118,8 @@ Task 04 passed 52 core tests, 34 web route/API-client tests, lint, typecheck and
 It corrected a stale dismissal message after Pay now and verified recovery after an unavailable bundle and failed browser confirmation.
 Paid, cancelled and job-expired orders refuse resume without changing persisted state.
 See task 04 for reproduction, fixes, cleanup and automated coverage limits.
-Next: task 05, webhook and confirmation safety.
+Task 05 passed 53 core tests, 44 web route/API-client tests, lint, typecheck and all three focused real-server HTTP projects.
+It verifies malformed and mismatched requests preserve commerce state, and sequential or concurrent confirmation creates one accounting/invoice set.
+See task 05 for the exact invalid-request outcomes, intentional review records, cleanup and coverage limits.
+No production code or UI changed in task 05.
+Next: task 06, expiry, stock and gateway failures.

@@ -1,3 +1,4 @@
+import { createHmac, randomUUID } from 'node:crypto'
 import {
   createDatabase,
   createPool,
@@ -105,6 +106,125 @@ const deliver = (
       body: delivery.rawBody,
     }),
   )
+
+type InvalidWebhookCase = {
+  name: string
+  rawBody?: string
+  entity?: unknown
+  patch?: Record<string, unknown>
+  signature?: string
+  missingEvent?: boolean
+  status: number
+  answer: Record<string, string>
+  stored: boolean
+  mismatch?: boolean
+}
+
+const invalidWebhooks: InvalidWebhookCase[] = [
+  {
+    name: 'missing signature before JSON parsing',
+    rawBody: '{',
+    signature: '',
+    status: 400,
+    answer: { error: 'The webhook signature is not valid' },
+    stored: false,
+  },
+  {
+    name: 'forged signature before JSON parsing',
+    rawBody: '{',
+    signature: '0'.repeat(64),
+    status: 400,
+    answer: { error: 'The webhook signature is not valid' },
+    stored: false,
+  },
+  {
+    name: 'signed malformed JSON',
+    rawBody: '{',
+    status: 400,
+    answer: { error: 'The webhook body is not JSON' },
+    stored: false,
+  },
+  {
+    name: 'signed invalid event shape',
+    rawBody: '{}',
+    status: 400,
+    answer: { error: 'The webhook body is not a Razorpay event' },
+    stored: false,
+  },
+  {
+    name: 'missing event id',
+    missingEvent: true,
+    status: 400,
+    answer: { error: 'The webhook has no event id' },
+    stored: false,
+  },
+  {
+    name: 'unreadable payment',
+    entity: { id: 'pay_unreadable' },
+    status: 200,
+    answer: { outcome: 'unreadable' },
+    stored: true,
+  },
+  {
+    name: 'unknown gateway order',
+    patch: { order_id: 'order_not_ours' },
+    status: 200,
+    answer: { outcome: 'unknown_order' },
+    stored: true,
+  },
+  {
+    name: 'mismatched amount',
+    patch: { amount: 99_999 },
+    status: 200,
+    answer: { outcome: 'amount_mismatch' },
+    stored: true,
+    mismatch: true,
+  },
+  {
+    name: 'mismatched currency',
+    patch: { currency: 'USD' },
+    status: 200,
+    answer: { outcome: 'amount_mismatch' },
+    stored: true,
+    mismatch: true,
+  },
+]
+
+async function commerceState(
+  orderId: string,
+  variantId: string,
+  email: string,
+) {
+  const [order, items, payment, stock, ledger, invoices, emails] =
+    await Promise.all([
+      owner.select().from(schema.orders).where(eq(schema.orders.id, orderId)),
+      owner
+        .select()
+        .from(schema.orderItems)
+        .where(eq(schema.orderItems.orderId, orderId)),
+      owner
+        .select()
+        .from(schema.payments)
+        .where(eq(schema.payments.orderId, orderId)),
+      owner
+        .select()
+        .from(schema.productVariants)
+        .where(eq(schema.productVariants.id, variantId)),
+      owner
+        .select()
+        .from(schema.sellerLedgerEntries)
+        .where(eq(schema.sellerLedgerEntries.orderId, orderId)),
+      owner
+        .select()
+        .from(schema.invoices)
+        .where(eq(schema.invoices.orderId, orderId)),
+      owner
+        .select()
+        .from(schema.emailOutbox)
+        .where(eq(schema.emailOutbox.toEmail, email)),
+    ])
+  return { order, items, payment, stock, ledger, invoices, emails }
+}
 
 describe('GET /api/checkout', () => {
   test('lists the ways a buyer can pay', async () => {
@@ -222,6 +342,114 @@ async function pendingOrder() {
 }
 
 describe('paying online', () => {
+  test.each(invalidWebhooks)(
+    '$name cannot change commerce state',
+    async (example) => {
+      const { placed, variantId, user } = await pendingOrder()
+      const paid = fake.pay(placed.payment.razorpayOrderId)
+      const rawBody =
+        example.rawBody ??
+        JSON.stringify({
+          event: 'payment.captured',
+          payload: {
+            payment: {
+              entity: example.entity ?? { ...paid, ...example.patch },
+            },
+          },
+        })
+      const eventId = randomUUID()
+      const before = await commerceState(placed.order.id, variantId, user.email)
+      const response = await deliver({
+        rawBody,
+        signature:
+          example.signature ??
+          createHmac('sha256', fake.config.webhookSecret)
+            .update(rawBody)
+            .digest('hex'),
+        eventId: example.missingEvent ? '' : eventId,
+      })
+      expect(response.status).toBe(example.status)
+      expect(await response.json()).toMatchObject(example.answer)
+      expect(
+        await commerceState(placed.order.id, variantId, user.email),
+      ).toEqual(before)
+      const events = await owner
+        .select()
+        .from(schema.paymentEvents)
+        .where(eq(schema.paymentEvents.eventId, eventId))
+      expect(events).toHaveLength(example.stored ? 1 : 0)
+      expect(
+        events.every(
+          (event) =>
+            event.signatureValid &&
+            event.processedAt !== null &&
+            event.error !== null,
+        ),
+      ).toBe(true)
+      const flags = await owner
+        .select()
+        .from(schema.orderEvents)
+        .where(eq(schema.orderEvents.orderId, placed.order.id))
+      expect(
+        flags.filter((event) => event.eventType === 'payment_amount_mismatch'),
+      ).toHaveLength(example.mismatch ? 1 : 0)
+    },
+  )
+
+  test('another buyer and a payment bound to a different gateway order are refused', async () => {
+    const own = await pendingOrder()
+    const other = await pendingOrder()
+    const ownPaid = fake.pay(own.placed.payment.razorpayOrderId)
+    const otherPaid = fake.pay(other.placed.payment.razorpayOrderId)
+    const before = await commerceState(
+      own.placed.order.id,
+      own.variantId,
+      own.user.email,
+    )
+    const otherBefore = await commerceState(
+      other.placed.order.id,
+      other.variantId,
+      other.user.email,
+    )
+    const stranger = await confirmPayment(
+      apiRequest('/checkout/payment', {
+        method: 'POST',
+        cookie: other.cookie,
+        body: fake.checkoutReturn(ownPaid),
+      }),
+    )
+    expect(stranger.status).toBe(404)
+    const mixed = {
+      razorpayOrderId: own.placed.payment.razorpayOrderId,
+      razorpayPaymentId: otherPaid.id,
+      razorpaySignature: createHmac('sha256', fake.config.keySecret)
+        .update(`${own.placed.payment.razorpayOrderId}|${otherPaid.id}`)
+        .digest('hex'),
+    }
+    const wrongOrder = await confirmPayment(
+      apiRequest('/checkout/payment', {
+        method: 'POST',
+        cookie: own.cookie,
+        body: mixed,
+      }),
+    )
+    expect(wrongOrder.status).toBe(400)
+    expect(await wrongOrder.json()).toEqual({
+      error: 'That payment is for a different order',
+      issues: [],
+    })
+    expect(
+      await commerceState(own.placed.order.id, own.variantId, own.user.email),
+    ).toEqual(before)
+    expect(
+      await commerceState(
+        other.placed.order.id,
+        other.variantId,
+        other.user.email,
+      ),
+    ).toEqual(otherBefore)
+  })
+
   test('Pay now reuses the buyer payment and enforces account ownership', async () => {
     const { cookie, placed, variantId } = await pendingOrder()
     const path = `/account/orders/${placed.order.id}/payment`

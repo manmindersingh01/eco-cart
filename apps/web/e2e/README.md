@@ -57,6 +57,9 @@ Its successful retry reuses the same gateway order and amount, reserves no extra
 The recovery journey dismisses checkout without paying, reloads, encounters a bundle without the checkout constructor and retries after that bundle becomes available.
 It then injects a 503 for browser confirmation, checks the pending recovery message, delivers a signed stand-in capture and reloads the confirmed order.
 Only that test's explicitly expected HTTP error is allowed in console monitoring; other console errors remain failures.
+The RP05 HTTP journey checks browser-first, webhook-first and simultaneous confirmation through the real server, plus cross-buyer refusal, signature-before-JSON rejection and delayed failure delivery.
+Run only that API-focused journey with `pnpm test:e2e:payments --grep=RP05`.
+It does not make new responsive UI claims; the existing payment journeys cover the UI.
 Set `E2E_CHROME=1` to run installed Chrome at desktop, medium and phone sizes.
 The payment file is skipped by ordinary browser runs, which keep online payment disabled.
 This proves EcoKart's integration around the provider callbacks, not the actual Razorpay iframe, bank response or dashboard delivery.
