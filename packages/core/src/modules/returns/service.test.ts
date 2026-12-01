@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createDatabase, type Transaction } from '../../db/client.ts'
 import { withContext, type RequestContext } from '../../db/context.ts'
@@ -7,11 +7,17 @@ import { createPool, type DatabasePool } from '../../db/pool.ts'
 import {
   auditLogs,
   emailOutbox,
+  invoices,
+  orders,
+  orderEvents,
   orderItems,
   payments,
   platformSettings,
   productVariants,
   returnPhotos,
+  returnRequests,
+  refunds,
+  sellerLedgerEntries,
   shipments,
 } from '../../db/schema/index.ts'
 import { requireEnv } from '../../env.ts'
@@ -225,6 +231,75 @@ const paymentStatus = async (orderId: string) =>
 const refund = (returnId: string, input: Record<string, unknown>) =>
   recordReturnRefund(web, deps(), admin, returnId, input)
 
+async function refundState(orderId: string, variantId: string, email: string) {
+  const [
+    order,
+    lines,
+    payment,
+    requests,
+    recorded,
+    ledger,
+    documents,
+    stock,
+    emails,
+    events,
+  ] = await Promise.all([
+    owner.select().from(orders).where(eq(orders.id, orderId)),
+    owner
+      .select()
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId))
+      .orderBy(asc(orderItems.id)),
+    owner.select().from(payments).where(eq(payments.orderId, orderId)),
+    owner
+      .select()
+      .from(returnRequests)
+      .where(eq(returnRequests.orderId, orderId))
+      .orderBy(asc(returnRequests.id)),
+    owner
+      .select()
+      .from(refunds)
+      .where(eq(refunds.orderId, orderId))
+      .orderBy(asc(refunds.id)),
+    owner
+      .select()
+      .from(sellerLedgerEntries)
+      .where(eq(sellerLedgerEntries.orderId, orderId))
+      .orderBy(asc(sellerLedgerEntries.id)),
+    owner
+      .select()
+      .from(invoices)
+      .where(eq(invoices.orderId, orderId))
+      .orderBy(asc(invoices.id)),
+    owner
+      .select()
+      .from(productVariants)
+      .where(eq(productVariants.id, variantId)),
+    owner
+      .select()
+      .from(emailOutbox)
+      .where(eq(emailOutbox.toEmail, email))
+      .orderBy(asc(emailOutbox.id)),
+    owner
+      .select()
+      .from(orderEvents)
+      .where(eq(orderEvents.orderId, orderId))
+      .orderBy(asc(orderEvents.id)),
+  ])
+  return {
+    order,
+    lines,
+    payment,
+    requests,
+    recorded,
+    ledger,
+    documents,
+    stock,
+    emails,
+    events,
+  }
+}
+
 describe('opening a return', () => {
   test('of part of a delivered line, with a photo', async () => {
     const { buyer, lineId, order } = await delivered({ quantity: 2 })
@@ -397,6 +472,98 @@ describe('the administrator’s decision', () => {
 })
 
 describe('recording the refund', () => {
+  test('rejected records preserve balances and concurrent recording reverses one return once', async () => {
+    const item = await delivered({ quantity: 1, paymentMethod: 'razorpay' })
+    const opened = await open(item.buyer, {
+      orderItemId: item.lineId,
+      reasonCode: 'wrong_item',
+    })
+    await approveReturn(web, deps(), admin, opened.id, {})
+    const read = () => refundState(item.order.id, item.variantId, item.email)
+    const before = await read()
+    const input = {
+      method: 'gateway',
+      amountPaise: 50_000,
+      razorpayRefundId: 'rfnd_ConcurrentTest',
+    }
+    for (const role of [item.buyer, seller]) {
+      await expect(
+        recordReturnRefund(web, deps(), role, opened.id, input),
+      ).rejects.toThrow(ForbiddenError)
+      expect(await read()).toEqual(before)
+    }
+    for (const { amountPaise, error } of [
+      { amountPaise: 0, error: ValidationError },
+      { amountPaise: 50_001, error: ConflictError },
+    ]) {
+      await expect(
+        refund(opened.id, { ...input, amountPaise }),
+      ).rejects.toThrow(error)
+      expect(await read()).toEqual(before)
+    }
+    await expect(
+      refund(opened.id, { ...input, razorpayRefundId: 'not-a-refund' }),
+    ).rejects.toThrow(ValidationError)
+    expect(await read()).toEqual(before)
+    const results = await Promise.allSettled([
+      refund(opened.id, input),
+      refund(opened.id, input),
+    ])
+    expect(results.map((result) => result.status).toSorted()).toEqual([
+      'fulfilled',
+      'rejected',
+    ])
+    expect(
+      results.find((result) => result.status === 'rejected')?.reason,
+    ).toBeInstanceOf(ConflictError)
+    const after = await read()
+    expect(after.recorded).toHaveLength(1)
+    expect(after.recorded[0]).toMatchObject({
+      amountPaise: 50_000,
+      providerRefundId: input.razorpayRefundId,
+    })
+    expect(after.payment[0]?.status).toBe('refunded')
+    expect(after.lines[0]?.status).toBe('returned')
+    expect(after.requests[0]?.status).toBe('refunded')
+    expect(after.stock[0]?.stock).toBe(10)
+    expect(
+      after.ledger.map(({ entryType, amountPaise }) => ({
+        entryType,
+        amountPaise,
+      })),
+    ).toEqual([
+      { entryType: 'sale', amountPaise: 50_000 },
+      { entryType: 'commission', amountPaise: -5_000 },
+      { entryType: 'refund_reversal', amountPaise: -50_000 },
+      { entryType: 'commission_reversal', amountPaise: 5_000 },
+    ])
+    expect(
+      after.ledger.reduce((total, entry) => total + entry.amountPaise, 0),
+    ).toBe(0)
+    expect(after.documents).toEqual(before.documents)
+    expect(
+      after.events.filter((event) => event.eventType === 'refund_recorded'),
+    ).toHaveLength(1)
+    expect(
+      after.emails.filter((email) => email.template === 'refund_recorded'),
+    ).toHaveLength(1)
+    expect(
+      await owner
+        .select({ id: auditLogs.id })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.entityId, opened.id),
+            eq(auditLogs.action, 'return.refund'),
+          ),
+        ),
+    ).toHaveLength(1)
+    await expect(
+      refund(opened.id, { ...input, razorpayRefundId: 'rfnd_RepeatedTest01' }),
+    ).rejects.toThrow(ConflictError)
+    expect(await read()).toEqual(after)
+  })
+
   test('of a cash on delivery line in two returns adds up to what was paid', async () => {
     const { buyer, email, lineId, order, variantId } = await delivered({
       quantity: 3,
@@ -507,6 +674,11 @@ describe('recording the refund', () => {
     })
     // ₹500 ships free, so this refunds the whole payment.
     expect(await paymentStatus(one.order.id)).toBe('refunded')
+    const beforeDuplicate = await refundState(
+      two.order.id,
+      two.variantId,
+      two.email,
+    )
     await expect(
       refund(returns[1]!, {
         method: 'gateway',
@@ -515,6 +687,9 @@ describe('recording the refund', () => {
       }),
     ).rejects.toThrow(
       new ConflictError('That Razorpay refund is already recorded'),
+    )
+    expect(await refundState(two.order.id, two.variantId, two.email)).toEqual(
+      beforeDuplicate,
     )
   })
 })
@@ -591,8 +766,33 @@ describe('the refund of a cancelled paid order', () => {
       { queue, razorpay },
       fake.webhook('payment.captured', paid),
     )
+    const issued = await owner
+      .select()
+      .from(invoices)
+      .where(eq(invoices.orderId, placed.order.id))
     await cancelOwnOrder(web, deps(), buyer, placed.order.id, {})
     const total = placed.order.totalPaise
+    const read = () => refundState(placed.order.id, variant.id, user.email)
+    const before = await read()
+    expect(
+      before.ledger.reduce((sum, entry) => sum + entry.amountPaise, 0),
+    ).toBe(0)
+    expect(before.stock[0]?.stock).toBe(5)
+    expect(before.documents[0]).toMatchObject({
+      invoiceNumber: issued[0]!.invoiceNumber,
+      cancelledAt: expect.any(Date),
+    })
+    const input = {
+      method: 'gateway',
+      amountPaise: total,
+      razorpayRefundId: 'rfnd_Aa1Bb2Cc3Dd4Ee',
+    }
+    for (const role of [buyer, seller]) {
+      await expect(
+        recordCancellationRefund(web, deps(), role, placed.order.id, input),
+      ).rejects.toThrow(ForbiddenError)
+      expect(await read()).toEqual(before)
+    }
 
     await expect(
       recordCancellationRefund(web, deps(), admin, placed.order.id, {
@@ -601,17 +801,19 @@ describe('the refund of a cancelled paid order', () => {
         razorpayRefundId: 'rfnd_Aa1Bb2Cc3Dd4Ee',
       }),
     ).rejects.toThrow(ValidationError)
-    const view = await recordCancellationRefund(
-      web,
-      deps(),
-      admin,
-      placed.order.id,
-      {
-        method: 'gateway',
-        amountPaise: total,
-        razorpayRefundId: 'rfnd_Aa1Bb2Cc3Dd4Ee',
-      },
-    )
+    expect(await read()).toEqual(before)
+    const results = await Promise.allSettled([
+      recordCancellationRefund(web, deps(), admin, placed.order.id, input),
+      recordCancellationRefund(web, deps(), admin, placed.order.id, input),
+    ])
+    expect(results.map((result) => result.status).toSorted()).toEqual([
+      'fulfilled',
+      'rejected',
+    ])
+    expect(
+      results.find((result) => result.status === 'rejected')?.reason,
+    ).toBeInstanceOf(ConflictError)
+    const view = results.find((result) => result.status === 'fulfilled')!.value
     expect(view).toMatchObject({
       needsRefund: false,
       paymentState: 'refunded',
@@ -619,6 +821,19 @@ describe('the refund of a cancelled paid order', () => {
     expect(view.events.map((event) => event.eventType)).toContain(
       'refund_recorded',
     )
+    const after = await read()
+    expect(after.recorded).toHaveLength(1)
+    expect(after.recorded[0]?.amountPaise).toBe(total)
+    expect(after.payment[0]?.status).toBe('refunded')
+    expect(after.ledger).toEqual(before.ledger)
+    expect(after.stock).toEqual(before.stock)
+    expect(after.documents).toEqual(before.documents)
+    expect(
+      after.events.filter((event) => event.eventType === 'refund_recorded'),
+    ).toHaveLength(1)
+    expect(
+      after.emails.filter((email) => email.template === 'refund_recorded'),
+    ).toHaveLength(1)
     await expect(
       recordCancellationRefund(web, deps(), admin, placed.order.id, {
         method: 'gateway',
@@ -630,5 +845,6 @@ describe('the refund of a cancelled paid order', () => {
       getAdminOrder(tx, admin, photos, placed.order.id),
     )
     expect(again.needsRefund).toBe(false)
+    expect(await read()).toEqual(after)
   })
 })

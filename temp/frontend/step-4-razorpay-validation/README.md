@@ -3,7 +3,7 @@
 Created 1 December 2026 after the user reported registering the Test Mode webhook.
 This phase contains eight focused tasks for the implemented payment journey.
 Scope revised at the user's request on 1 December 2026 to automatically executable checks only.
-Tasks 01-06 are complete against this revised automated scope; tasks 07-08 remain planned.
+Tasks 01-07 are complete against this revised automated scope; task 08 remains planned.
 Actual provider checkout, dashboard configuration and delivery are outside this phase and remain unverified.
 
 ## Start here
@@ -24,7 +24,7 @@ Ask the project lead before changing an agreed business rule.
 | [04](04-dismissal-and-resume.md) | Closing checkout, Pay now and uncertain confirmation | 02 | complete |
 | [05](05-webhook-and-confirmation-safety.md) | Signatures, ownership, duplicates and event order | 01, 02 | complete |
 | [06](06-expiry-stock-and-failures.md) | Expiry, late capture, stock, coupons and gateway failure | 02, 05 | complete |
-| [07](07-cancellation-and-refunds.md) | Cancellation, returns and controlled refund recording | 02, 05 | planned |
+| [07](07-cancellation-and-refunds.md) | Cancellation, returns and controlled refund recording | 02, 05 | complete |
 | [08](08-final-payment-verification.md) | Final regression checks and payment result report | 01-07 | planned |
 
 Start task 02 using task 01's recorded passing automated readiness evidence in commit 1244477.
@@ -127,4 +127,9 @@ It verifies compensation and retry, repeated expiry, same-cart duplicate submiss
 The expiry test now ages only its own fixture instead of advancing the job clock over other tests' orders.
 See task 06 for commands, observed state changes, cleanup and automated coverage limits.
 No production code or UI changed in task 06.
-Next: task 07, cancellation and controlled refund recording.
+Task 07 passed 81 core tests, 43 web route tests, lint, typecheck and all nine selected cancellation/return/refund Chrome journeys.
+It adds complete state snapshots around rejected refund records and concurrent return/cancelled-order refund recording, proving reversals, stock, invoices and notifications are applied once.
+All refund references and bank-transfer records were synthetic; no actual money moved.
+See task 07 for commands, browser evidence, cleanup and coverage limits.
+No production code or UI changed in task 07.
+Next: task 08, the final automated payment verification gate.
