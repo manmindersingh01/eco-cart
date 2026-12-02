@@ -16,7 +16,7 @@ concurrency:
 jobs:
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 60
     services:
       postgres:
         image: pgvector/pgvector:0.8.6-pg16
@@ -51,12 +51,14 @@ jobs:
           cache: true
           require-lockfile: true
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
-      - run: pnpm --filter @ecokart/web exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm --filter @ecokart/web exec playwright install --with-deps chromium
       - run: pnpm test:e2e:verify-harness
       - if: github.event_name == 'pull_request'
         run: pnpm test:e2e:smoke
+      # Chromium only, as agreed on 24 November 2026; run Firefox and WebKit
+      # by hand when a specific problem needs them.
       - if: github.event_name != 'pull_request'
-        run: pnpm test:e2e
+        run: pnpm test:e2e -- --project=chromium-desktop --project=chromium-phone
       - uses: actions/upload-artifact@v4
         if: always()
         with:

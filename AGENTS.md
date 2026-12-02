@@ -53,6 +53,7 @@ pnpm downloads the Node.js version from `devEngines.runtime` in `package.json`, 
   In a linked git worktree the names end with the worktree's folder name (for example `ecokart_test_core_step_7`), so several checkouts can run their tests at the same time.
 - Example data for local development (platform settings, three approved sellers, a category tree, and brands): `pnpm db:seed`; it only fills what is missing and refuses production.
 - Browser tests: `pnpm test:e2e:smoke` (Chromium phone/desktop), `pnpm test:e2e` (also Firefox and WebKit), `pnpm test:e2e:verify-harness` (isolation/failure/cleanup checks), and `pnpm test:e2e:report`.
+  Browser CI runs Chromium only (agreed 24 November 2026): the smoke tests on pull requests, and every spec on `chromium-desktop` and `chromium-phone` on each push to main.
   Install browsers with `pnpm --filter @ecokart/web exec playwright install chromium firefox webkit`.
   They start their own development web server and worker with disposable resources; see `apps/web/e2e/README.md`.
 - Isolated API walk-through: `pnpm test:e2e:demo` starts and cleans its own local stack, seeds example products and runs the real API story.

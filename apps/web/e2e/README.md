@@ -18,7 +18,9 @@ ffprobe -version
 pnpm --filter @ecokart/web exec playwright install chromium firefox webkit
 ```
 
-Linux CI installs browser system dependencies with `playwright install --with-deps chromium firefox webkit`.
+Browser CI runs Chromium only, as agreed on 24 November 2026.
+Pull requests run the smoke tests, and every push to main runs every spec on `chromium-desktop` and `chromium-phone`.
+It installs Chromium and its Linux system dependencies with `playwright install --with-deps chromium`.
 Dependency/browser downloads require network access.
 No development `.env` file or real provider account is needed by the test launcher.
 The local services use the same example credentials as the existing test helpers.
