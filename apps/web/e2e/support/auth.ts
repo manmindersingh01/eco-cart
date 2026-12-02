@@ -1,7 +1,19 @@
 import { randomUUID } from 'node:crypto'
+import { createDatabase, createPool, type Database } from '@ecokart/core'
+import { forgetEmailCodeRequests } from '@ecokart/core/testing'
 import { expect, type Page } from '@playwright/test'
 import { z } from 'zod'
 import { pollUntil } from './processes.ts'
+
+let signInDatabase: Database | undefined
+
+/** The run's disposable database as ecokart_web, opened on first use. */
+function testDatabase(): Database {
+  signInDatabase ??= createDatabase(
+    createPool(process.env.DATABASE_URL!, 'e2e-sign-in', { maxConnections: 1 }),
+  )
+  return signInDatabase
+}
 
 const mailSearch = z.object({
   messages: z.array(
@@ -56,6 +68,9 @@ export async function signIn(
 ) {
   await page.goto('/sign-in')
   await page.getByLabel('Email address').fill(email)
+  // Each project shares one fixture administrator and seller, which a full
+  // run signs in more than 5 times an hour; each test starts uncounted.
+  await forgetEmailCodeRequests(testDatabase(), email)
   const since = Date.now()
   await page.getByRole('button', { name: 'Send sign-in code' }).click()
   await expect(page.getByLabel('Six-digit code')).toBeVisible()

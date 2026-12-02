@@ -6,7 +6,7 @@ import { recordAuditEntry } from '../audit/service.ts'
 import { queueOtpEmail, queueOtpSms } from '../notifications/service.ts'
 import { consumeRateLimit, hashedRateLimitKey } from '../rate-limits/service.ts'
 import { findSellerForOwner } from '../sellers/service.ts'
-import { createAuth, rolesOf, type Auth } from './auth.ts'
+import { createAuth, rolesOf, type Auth, type CodeRecipient } from './auth.ts'
 import type { AuthConfig } from './config.ts'
 
 /**
@@ -14,6 +14,10 @@ import type { AuthConfig } from './config.ts'
  * inbox or phone cannot be flooded from many IP addresses.
  */
 export const MAX_CODES_PER_RECIPIENT_PER_HOUR = 5
+
+/** The rate-limit key that counts the codes asked for one recipient. */
+export const codeRequestLimitKey = ({ channel, address }: CodeRecipient) =>
+  hashedRateLimitKey(`otp:${channel}`, address)
 
 export interface AppAuthDependencies {
   /** Connected as ecokart_web. */
@@ -37,10 +41,10 @@ export function createAppAuth({
     baseURL: config.baseURL,
     secret: config.secret,
     smsOtpEnabled: config.smsOtpEnabled,
-    async allowCodeRequest({ channel, address }) {
+    async allowCodeRequest(recipient) {
       const { allowed } = await withContext(db, { role: 'anonymous' }, (tx) =>
         consumeRateLimit(tx, {
-          key: hashedRateLimitKey(`otp:${channel}`, address),
+          key: codeRequestLimitKey(recipient),
           limit: MAX_CODES_PER_RECIPIENT_PER_HOUR,
           windowSeconds: 60 * 60,
         }),

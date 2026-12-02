@@ -1,8 +1,9 @@
 import { desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Database } from '../db/client.ts'
-import { emailOutbox } from '../db/schema/index.ts'
+import { emailOutbox, rateLimits } from '../db/schema/index.ts'
 import { openSecret } from '../lib/encryption.ts'
+import { codeRequestLimitKey } from '../modules/auth/service.ts'
 
 /*
  * Reads sign-in codes back from where the worker picks them up, decrypted
@@ -39,4 +40,21 @@ export async function lastTextedCode(
     .object({ data: z.object({ code: z.string() }) })
     .parse(result.rows[0])
   return openSecret(data.code, key)
+}
+
+/**
+ * Forgets the sign-in codes asked for `email` in the current hour. A long
+ * browser run signs the same fixture administrator in more often than the
+ * real limit of 5 codes an hour allows; the limit itself stays on. `db` may
+ * be ecokart_web, which can delete from rate_limits.
+ */
+export async function forgetEmailCodeRequests(
+  db: Database,
+  email: string,
+): Promise<void> {
+  const key = codeRequestLimitKey({
+    channel: 'email',
+    address: email.trim().toLowerCase(),
+  })
+  await db.delete(rateLimits).where(eq(rateLimits.key, key))
 }

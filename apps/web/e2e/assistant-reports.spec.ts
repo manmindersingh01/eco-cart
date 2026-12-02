@@ -55,6 +55,14 @@ test('AR01 bounded assistant conversation and real administrator reports', async
     ).items
   expect(cards).toHaveLength(2)
   await page.goto(`/products/${slug}`)
+  // The header shows Sign in only after React has taken over the page; a
+  // key pressed before that, in a cold browser, lost focus and never opened
+  // the assistant.
+  await expect(
+    page
+      .getByRole('banner')
+      .getByRole('link', { name: 'Sign in', exact: true }),
+  ).toBeVisible()
   await page.getByText('Shopping assistant', { exact: true }).focus()
   await page.keyboard.press('Enter')
   const form = page.getByRole('form', {
