@@ -2,23 +2,37 @@ import { CONTENT_PAGES, CONTENT_SLUGS, NotConfiguredError } from '@ecokart/core'
 import Link from 'next/link'
 import { connection } from 'next/server'
 import { Suspense } from 'react'
+import { LeafIcon } from './icons'
 import { readCompanyDetails } from '@/lib/storefront'
+import { formatPhone } from '@/lib/storefront-display'
+
+const footerLink =
+  'inline-flex min-h-11 items-center text-muted underline-offset-4 transition-colors hover:text-brand-strong hover:underline'
 
 export function PolicyFooter() {
   return (
     <footer className="mt-auto border-t bg-surface">
-      <div className="page-container grid gap-6 py-8 text-sm">
-        <p className="text-muted">
-          EcoKart connects buyers with independent sellers across India.
-        </p>
-        <nav aria-label="Policies">
-          <ul className="flex flex-wrap gap-x-6 gap-y-1">
+      <div className="page-container grid gap-10 py-12 text-sm lg:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,2fr)] lg:gap-12">
+        <div className="max-w-xs">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 rounded-md text-lg font-semibold text-brand-strong"
+          >
+            <LeafIcon className="size-6 text-brand" />
+            EcoKart
+          </Link>
+          <p className="mt-3 text-muted">
+            EcoKart connects buyers with independent sellers across India.
+          </p>
+        </div>
+        <nav aria-labelledby="footer-policies">
+          <h2 id="footer-policies" className="font-semibold">
+            Policies
+          </h2>
+          <ul className="mt-1 grid grid-cols-2 gap-x-6 lg:grid-cols-1">
             {CONTENT_SLUGS.map((slug) => (
               <li key={slug}>
-                <Link
-                  className="inline-flex min-h-11 items-center text-brand-strong underline underline-offset-4"
-                  href={`/policies/${slug}`}
-                >
+                <Link className={footerLink} href={`/policies/${slug}`}>
                   {CONTENT_PAGES[slug]}
                 </Link>
               </li>
@@ -55,11 +69,11 @@ export async function CompanyDetails() {
   return (
     <section
       aria-label="Company details"
-      className="grid min-w-0 gap-4 break-words sm:grid-cols-2"
+      className="grid min-w-0 gap-8 break-words sm:grid-cols-2"
     >
-      <div className="grid content-start gap-2">
+      <div className="grid content-start gap-1.5">
         <h2 className="font-semibold">{company.legalName}</h2>
-        <address className="not-italic">
+        <address className="mt-1 text-muted not-italic">
           {[
             address.line1,
             address.line2,
@@ -70,34 +84,34 @@ export async function CompanyDetails() {
             .filter(Boolean)
             .join(', ')}
         </address>
-        <p>GSTIN: {company.gstin}</p>
+        <p className="text-muted">GSTIN: {company.gstin}</p>
         <a
-          className="text-brand-strong underline"
+          className="w-fit text-brand-strong underline underline-offset-4"
           href={`mailto:${company.supportEmail}`}
         >
           {company.supportEmail}
         </a>
         <a
-          className="text-brand-strong underline"
+          className="w-fit text-brand-strong underline underline-offset-4"
           href={`tel:${company.supportPhone}`}
         >
-          {company.supportPhone}
+          {formatPhone(company.supportPhone)}
         </a>
       </div>
-      <div className="grid content-start gap-2">
+      <div className="grid content-start gap-1.5">
         <h2 className="font-semibold">Grievance officer</h2>
-        <p>{grievanceOfficer.name}</p>
+        <p className="mt-1 text-muted">{grievanceOfficer.name}</p>
         <a
-          className="text-brand-strong underline"
+          className="w-fit text-brand-strong underline underline-offset-4"
           href={`mailto:${grievanceOfficer.email}`}
         >
           {grievanceOfficer.email}
         </a>
         <a
-          className="text-brand-strong underline"
+          className="w-fit text-brand-strong underline underline-offset-4"
           href={`tel:${grievanceOfficer.phone}`}
         >
-          {grievanceOfficer.phone}
+          {formatPhone(grievanceOfficer.phone)}
         </a>
       </div>
     </section>

@@ -41,13 +41,14 @@ export function ProductCard({
     ? discountPercent(product.minPricePaise, product.minMrpPaise)
     : null
   return (
-    <article className="relative flex h-full flex-col overflow-hidden rounded-xl border bg-surface transition-colors focus-within:border-brand hover:border-brand">
+    <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border bg-surface transition-[border-color,box-shadow] focus-within:border-brand hover:border-brand hover:shadow-[var(--shadow-card)]">
       <div className="relative aspect-square overflow-hidden bg-surface-subtle">
         {product.image ? (
           <ProductPhoto
             image={product.image}
             sizes="(min-width: 1280px) 16vw, (min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
             priority={priority}
+            className="transition-transform duration-500 ease-out group-hover:scale-[1.03]"
           />
         ) : (
           <NoPhoto />

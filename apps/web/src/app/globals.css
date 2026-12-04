@@ -18,6 +18,12 @@
   --danger: #b42318;
   --danger-soft: #fee9e7;
   --shadow-card: 0 1px 2px rgb(20 32 26 / 8%), 0 8px 24px rgb(20 32 26 / 6%);
+  --shadow-raised:
+    0 1px 2px rgb(20 32 26 / 6%), 0 18px 40px -12px rgb(20 32 26 / 18%);
+  /* The home page's warm canvas and its deep green band. */
+  --sand: #f5efe3;
+  --forest: #0f3a26;
+  --forest-soft: #bfe8cf;
   --page-width: 80rem;
   --page-gutter: clamp(1rem, 3vw, 2rem);
   --radius-sm: 0.5rem;
@@ -44,6 +50,11 @@
     --danger: #ff938a;
     --danger-soft: #472421;
     --shadow-card: 0 1px 2px rgb(0 0 0 / 25%), 0 8px 24px rgb(0 0 0 / 20%);
+    --shadow-raised:
+      0 1px 2px rgb(0 0 0 / 30%), 0 18px 40px -12px rgb(0 0 0 / 55%);
+    --sand: #15241b;
+    --forest: #12301f;
+    --forest-soft: #a6e2bf;
   }
 }
 
@@ -64,6 +75,10 @@
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-sand: var(--sand);
+  --color-forest: var(--forest);
+  --color-forest-soft: var(--forest-soft);
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
 }
 
 * {
@@ -107,6 +122,25 @@ textarea {
   width: min(100%, var(--page-width));
   margin-inline: auto;
   padding-inline: var(--page-gutter);
+}
+
+/* Warm sand fading into the page, with a soft green glow at the top right. */
+.home-hero {
+  background:
+    radial-gradient(
+      56rem 28rem at 100% 0%,
+      color-mix(in oklab, var(--brand-soft) 90%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(180deg, var(--sand) 0%, var(--background) 100%);
+}
+
+/* A row that scrolls sideways by touch, without a bar under it. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .policy-markdown > * + * {

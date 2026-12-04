@@ -10,6 +10,7 @@ catalog:
   '@aws-sdk/s3-request-presigner': ^3.1146.0
   '@axe-core/playwright': ^4.14.0
   '@better-auth/drizzle-adapter': ^1.7.7
+  '@fontsource-variable/fraunces': ^5.3.0
   '@playwright/test': ^1.64.1
   '@tailwindcss/postcss': ^4.3.3
   '@types/node': ^24.19.0

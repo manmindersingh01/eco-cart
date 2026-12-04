@@ -255,8 +255,11 @@ This applies to photos, videos, return photos, seller documents, imports, invoic
 - Colours, spacing, and dark mode come from the tokens in `apps/web/src/app/globals.css`.
   Use the Tailwind names (`bg-surface`, `text-muted`, `border`, `text-brand-strong`, `bg-danger-soft`, and so on); never write a colour by hand.
   Dark mode follows the device setting automatically.
+- Large storefront headings may use the display serif, `font-display` (Fraunces, served from the app).
+  The page loads it by adding `displayFont.variable` from `src/lib/fonts.ts` to its `<main>`, as the home page does, so other pages never download it.
+- Storefront icons are in `src/components/storefront/icons.tsx`; each is decorative, so the text beside it must say what it means.
 - Build with the shared parts in `apps/web/src/components/ui/`:
-  `Button`, `LinkButton`, `IconButton`; `Card`, `Notice`, `EmptyState`, `StatusBadge`, `Skeleton`; `Field`, `Input`, `Select`, `Textarea`, `Checkbox`; `DataTable`, `DataCard`, `DetailList`, `ResponsiveDataList`; `PageHeader`; `ConfirmationDialog` (use it for every action that cannot be undone, and set `dismissLabel` when "Cancel" would be confusing); `PageLoading`, `ContentLoading`, `FormLoading`.
+  `Button`, `LinkButton`, `IconButton`, and `buttonClasses` for a plain `<a>` that must look like a button (such as a jump to a section); `Card`, `Notice`, `EmptyState`, `StatusBadge`, `Skeleton`; `Field`, `Input`, `Select`, `Textarea`, `Checkbox`; `DataTable`, `DataCard`, `DetailList`, `ResponsiveDataList`; `PageHeader`; `ConfirmationDialog` (use it for every action that cannot be undone, and set `dismissLabel` when "Cancel" would be confusing); `PageLoading`, `ContentLoading`, `FormLoading`.
 - Portal pages sit inside `PortalShell` through their layout; start each with `PageHeader`.
   Shop pages use `page-container` for their width.
 - `cx()` in `src/lib/classes.ts` only joins class names; it does not resolve two classes that fight (for example `px-4` and `px-2`).

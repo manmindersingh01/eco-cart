@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { connection } from 'next/server'
+import { ChevronDownIcon, GridIcon } from './icons'
 import { getPublicCategories } from '@/lib/public-catalogue'
 
 export async function CategoryNavigation() {
@@ -11,8 +12,11 @@ export async function CategoryNavigation() {
       <div className="page-container relative flex min-h-12 items-center gap-3 py-2 text-sm">
         {categories.length ? (
           <details className="group relative shrink-0">
-            <summary className="cursor-pointer rounded-md px-2 py-1 font-medium text-muted hover:text-brand-strong">
+            {/* list-none and the marker rule hide the browser's triangle. */}
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1 font-medium text-muted group-open:text-brand-strong hover:text-brand-strong [&::-webkit-details-marker]:hidden">
+              <GridIcon className="size-4" />
               Browse categories
+              <ChevronDownIcon className="size-3.5 transition-transform group-open:rotate-180" />
             </summary>
             <div className="absolute left-0 z-30 mt-2 max-h-[70vh] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border bg-surface p-5 shadow-xl">
               <CategoryMenu categories={categories} />

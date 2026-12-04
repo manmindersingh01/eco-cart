@@ -23,6 +23,15 @@ export function formatPrice(paise: number): string {
     : rupeesAndPaise.format(paise / 100)
 }
 
+/**
+ * An Indian number stored as E.164, grouped for reading: +912012345678
+ * shows as +91 20123 45678. Any other number shows as stored.
+ */
+export function formatPhone(e164: string): string {
+  const match = /^\+91(\d{5})(\d{5})$/.exec(e164)
+  return match ? `+91 ${match[1]} ${match[2]}` : e164
+}
+
 /** The whole-number percentage off the MRP, or null when there is none. */
 export function discountPercent(
   pricePaise: number,

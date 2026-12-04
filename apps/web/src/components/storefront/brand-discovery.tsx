@@ -1,12 +1,14 @@
 'use client'
 
+import Link from 'next/link'
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
-import { EmptyState, Notice, StatusBadge } from '@/components/ui/feedback'
+import { EmptyState, Notice } from '@/components/ui/feedback'
 import { Field, Input } from '@/components/ui/form-controls'
 import { ApiError, apiRequest } from '@/lib/api-client'
 import type { PublicBrandPage } from '@/lib/public-catalogue'
 import { brandListUrl, mergeBrands } from '@/lib/public-home'
+import { listingHref } from '@/lib/storefront-display'
 
 function loadBrandPage(searchTerm: string, cursor?: string) {
   return apiRequest<PublicBrandPage>(brandListUrl(searchTerm, cursor))
@@ -66,15 +68,11 @@ export function BrandDiscovery({
 
   return (
     <div className="grid gap-5" aria-busy={pending}>
-      <form
-        onSubmit={submitSearch}
-        className="flex flex-col gap-3 sm:flex-row sm:items-center"
-      >
+      <form onSubmit={submitSearch} className="flex max-w-xl items-end gap-2">
         <Field
           label="Find a brand"
           htmlFor="public-brand-search"
-          hint="Searches active EcoKart brands only."
-          className="w-full max-w-xl"
+          className="min-w-0 flex-1"
         >
           <Input
             id="public-brand-search"
@@ -85,8 +83,8 @@ export function BrandDiscovery({
             disabled={pending}
           />
         </Field>
-        <Button type="submit" disabled={pending}>
-          {pending ? 'Loading...' : 'Search brands'}
+        <Button type="submit" variant="secondary" disabled={pending}>
+          {pending ? 'Searching...' : 'Search brands'}
         </Button>
       </form>
 
@@ -100,10 +98,26 @@ export function BrandDiscovery({
       {brands.length ? (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {brands.map((brand) => (
-            <li key={brand.id}>
-              <div className="flex min-h-20 items-center justify-center rounded-xl border bg-surface p-4 text-center font-semibold shadow-[var(--shadow-card)]">
-                {brand.name}
-              </div>
+            <li key={brand.id} className="min-w-0">
+              {/* The brand's products: a search for its name, kept to it. */}
+              <Link
+                href={listingHref(
+                  '/search',
+                  {},
+                  { q: brand.name, brand: brand.slug },
+                )}
+                className="group flex h-full min-h-16 items-center gap-3 rounded-2xl border bg-surface p-3 pr-4 transition hover:border-brand hover:shadow-[var(--shadow-card)]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-soft font-display text-lg font-semibold text-brand-strong sm:size-10"
+                >
+                  {brand.name.trim().charAt(0).toLocaleUpperCase('en-IN')}
+                </span>
+                <span className="line-clamp-2 min-w-0 leading-snug font-semibold break-words group-hover:text-brand-strong">
+                  {brand.name}
+                </span>
+              </Link>
             </li>
           ))}
         </ul>
@@ -120,7 +134,7 @@ export function BrandDiscovery({
         />
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         {nextCursor ? (
           <Button
             variant="secondary"
@@ -130,7 +144,11 @@ export function BrandDiscovery({
             {pending ? 'Loading...' : 'Load more brands'}
           </Button>
         ) : null}
-        <StatusBadge>{brands.length.toLocaleString('en-IN')} shown</StatusBadge>
+        <p className="text-sm text-muted">
+          {brands.length === 1
+            ? 'Showing 1 brand'
+            : `Showing ${brands.length.toLocaleString('en-IN')} brands`}
+        </p>
       </div>
     </div>
   )

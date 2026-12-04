@@ -16,6 +16,14 @@ const variants: Record<ButtonVariant, string> = {
   quiet: 'text-brand-strong hover:bg-brand-soft',
 }
 
+/** A button's look, for a plain link such as a jump to a section. */
+export function buttonClasses(
+  variant: ButtonVariant = 'primary',
+  className?: string,
+): string {
+  return cx(base, variants[variant], className)
+}
+
 export type ButtonProps = ComponentPropsWithRef<'button'> & {
   variant?: ButtonVariant
 }
