@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
 import {
+  AdminCourierCancelAction,
   AdminOrderActions,
   AdminDeliveryAction,
   AdminInvoiceAction,
@@ -11,6 +12,7 @@ import { AddressLines } from '@/components/buyer/address-form'
 import { LineThumbnail, optionsText } from '@/components/buyer/line-thumbnail'
 import { OrderTotals } from '@/components/buyer/order-totals'
 import { InvoiceDownload } from '@/components/seller/invoice-download'
+import { PrivateFileDownload } from '@/components/ui/private-file-download'
 import { OrderRefresh } from '@/components/seller/order-refresh'
 import { LinkButton } from '@/components/ui/button'
 import { Card, Notice, StatusBadge } from '@/components/ui/feedback'
@@ -18,7 +20,12 @@ import { PageHeader } from '@/components/ui/page-header'
 import { ContentLoading } from '@/components/ui/page-loading'
 import { getDatabase } from '@/lib/db'
 import { formatIndianDate, formatInr, formatStatusLabel } from '@/lib/format'
-import { LINE_STATUS, PAYMENT_STATE, PROGRESS } from '@/lib/order-display'
+import {
+  courierStatusLabel,
+  LINE_STATUS,
+  PAYMENT_STATE,
+  PROGRESS,
+} from '@/lib/order-display'
 import { requireAdminPageContext } from '@/lib/page-auth'
 import { getStorage } from '@/lib/storage'
 import { orderFilters, ordersHref } from '../filters'
@@ -28,6 +35,11 @@ export const metadata: Metadata = {
   robots: { index: false },
 }
 export const instant = false
+
+const PAYMENT_PROVIDER: Record<string, string> = {
+  cod: 'Cash on delivery',
+  razorpay: 'Razorpay',
+}
 
 export default function OrderPage(props: PageProps<'/admin/orders/[id]'>) {
   return (
@@ -53,13 +65,7 @@ async function Order({
     if (cause instanceof NotFoundError) notFound()
     throw cause
   }
-  const parcels = [
-    ...new Map(
-      order.lines.flatMap((line) =>
-        line.shipment ? [[line.shipment.id, line.shipment] as const] : [],
-      ),
-    ).values(),
-  ]
+  const { parcels } = order
   return (
     <div className="grid min-w-0 gap-6 break-words">
       <div>
@@ -151,7 +157,9 @@ async function Order({
                     </dl>
                     {line.shipment ? (
                       <p className="text-sm">
-                        Tracking: {line.shipment.trackingNumber}
+                        {line.shipment.trackingNumber
+                          ? `Tracking: ${line.shipment.trackingNumber}`
+                          : 'Courier being booked with Shiprocket'}
                       </p>
                     ) : null}
                   </Card>
@@ -166,17 +174,73 @@ async function Order({
             {parcels.length ? (
               parcels.map((parcel) => (
                 <Card key={parcel.id} className="grid gap-2 text-sm">
-                  <h3 className="font-semibold">{parcel.courierName}</h3>
-                  <p>Tracking: {parcel.trackingNumber}</p>
+                  <h3 className="font-semibold">
+                    {parcel.courierName}
+                    {parcel.provider === 'shiprocket' ? ' via Shiprocket' : ''}
+                  </h3>
+                  <p className="break-all">
+                    Tracking: {parcel.trackingNumber ?? 'not assigned yet'}
+                  </p>
                   <p>{formatStatusLabel(parcel.status)}</p>
-                  <AdminDeliveryAction
-                    shipmentId={parcel.id}
-                    trackingNumber={parcel.trackingNumber}
-                    cod={order.paymentMethod === 'cod'}
-                    delivered={parcel.status === 'delivered'}
-                  />
+                  {parcel.courierStatus ? (
+                    <p>
+                      Courier: {courierStatusLabel(parcel.courierStatus)}
+                      {parcel.courierStatusAt
+                        ? `, ${formatIndianDate(parcel.courierStatusAt, { includeTime: true })}`
+                        : ''}
+                    </p>
+                  ) : null}
+                  {parcel.weightGrams !== null ? (
+                    <p>
+                      {parcel.weightGrams} g, {parcel.lengthCm} ×{' '}
+                      {parcel.breadthCm} × {parcel.heightCm} cm
+                    </p>
+                  ) : null}
+                  {parcel.collectPaise ? (
+                    <p>Courier collects {formatInr(parcel.collectPaise)}</p>
+                  ) : null}
+                  {parcel.failureReason ? (
+                    <Notice tone="danger" title="Booking failed">
+                      {parcel.failureReason}
+                    </Notice>
+                  ) : null}
+                  {parcel.status === 'dispatched' ? (
+                    <AdminDeliveryAction
+                      shipmentId={parcel.id}
+                      trackingNumber={parcel.trackingNumber ?? parcel.id}
+                      cod={order.paymentMethod === 'cod'}
+                      delivered={false}
+                    />
+                  ) : null}
+                  {parcel.canCancelBooking ? (
+                    <AdminCourierCancelAction
+                      shipmentId={parcel.id}
+                      trackingNumber={parcel.trackingNumber ?? parcel.id}
+                    />
+                  ) : null}
+                  <div className="flex flex-wrap items-start gap-x-6">
+                    {parcel.labelReady && parcel.status === 'dispatched' ? (
+                      <PrivateFileDownload
+                        href={`/api/shipments/${parcel.id}/label`}
+                        label="Download shipping label"
+                        unavailableTitle="Label unavailable"
+                        help="Refresh this page and try again."
+                      />
+                    ) : null}
+                    {parcel.trackingUrl ? (
+                      <a
+                        href={parcel.trackingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-11 w-fit items-center font-semibold text-brand-strong underline-offset-4 hover:underline"
+                      >
+                        Track parcel
+                        <span className="sr-only"> (opens in a new tab)</span>
+                      </a>
+                    ) : null}
+                  </div>
                   <p>
-                    Dispatched{' '}
+                    {parcel.provider === 'shiprocket' ? 'Booked' : 'Dispatched'}{' '}
                     {formatIndianDate(parcel.dispatchedAt, {
                       includeTime: true,
                     })}
@@ -189,13 +253,43 @@ async function Order({
                       })}
                     </p>
                   ) : null}
-                  <p>
-                    Items:{' '}
-                    {order.lines
-                      .filter((line) => line.shipment?.id === parcel.id)
-                      .map((line) => `${line.quantity} × ${line.title}`)
-                      .join(', ')}
-                  </p>
+                  {parcel.returnedAt ? (
+                    <p>
+                      Returned to the seller{' '}
+                      {formatIndianDate(parcel.returnedAt, {
+                        includeTime: true,
+                      })}
+                    </p>
+                  ) : null}
+                  {parcel.lineIds.length ? (
+                    <p>
+                      Items:{' '}
+                      {order.lines
+                        .filter((line) => parcel.lineIds.includes(line.id))
+                        .map((line) => `${line.quantity} × ${line.title}`)
+                        .join(', ')}
+                    </p>
+                  ) : null}
+                  {parcel.tracking.length ? (
+                    <details>
+                      <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-brand-strong">
+                        Courier reports ({parcel.tracking.length})
+                      </summary>
+                      <ol className="mt-1 grid gap-1 border-l pl-3">
+                        {parcel.tracking.toReversed().map((event, index) => (
+                          <li key={`${event.status}-${index}`}>
+                            {courierStatusLabel(event.status)}
+                            <span className="text-muted">
+                              {event.location ? ` · ${event.location}` : ''}
+                              {event.happenedAt
+                                ? ` · ${formatIndianDate(event.happenedAt, { includeTime: true })}`
+                                : ''}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
+                  ) : null}
                 </Card>
               ))
             ) : (
@@ -212,14 +306,15 @@ async function Order({
               order.payments.map((payment) => (
                 <Card key={payment.id} className="grid gap-2 text-sm">
                   <h3 className="font-semibold">
-                    {formatStatusLabel(payment.provider)} ·{' '}
-                    {formatStatusLabel(payment.status)}
+                    {PAYMENT_PROVIDER[payment.provider] ??
+                      formatStatusLabel(payment.provider)}{' '}
+                    · {formatStatusLabel(payment.status)}
                   </h3>
                   <p>{formatInr(payment.amountPaise)}</p>
                   <p>
                     {formatIndianDate(payment.createdAt, { includeTime: true })}
                   </p>
-                  {payment.method ? (
+                  {payment.method && payment.method !== 'cod' ? (
                     <p>Method: {formatStatusLabel(payment.method)}</p>
                   ) : null}
                   {payment.providerOrderId ? (

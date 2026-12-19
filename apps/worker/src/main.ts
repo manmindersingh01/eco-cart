@@ -1,6 +1,7 @@
 import { loadAiConfig } from '@ecokart/core'
 import {
   loadNotificationConfig,
+  loadShiprocketConfig,
   loadStorageConfig,
   requireEnv,
 } from '@ecokart/core'
@@ -16,6 +17,8 @@ const worker = await startWorker({
   videoTools: loadVideoTools(),
   // AI (backend spec step 17).
   ai: loadAiConfig(),
+  // Courier booking (backend spec step 21).
+  shiprocket: loadShiprocketConfig(),
 })
 console.info('Worker started')
 

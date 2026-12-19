@@ -34,6 +34,27 @@ export const dispatchRequest = strictObject({
 })
 export type DispatchRequest = z.input<typeof dispatchRequest>
 
+const wholeNumber = (label: string, min: number, max: number) =>
+  z
+    .number({ error: `must be a whole number of ${label}` })
+    .int(`must be a whole number of ${label}`)
+    .min(min, `must be at least ${min} ${label}`)
+    .max(max, `must be at most ${max} ${label}`)
+
+/**
+ * Lines packed in one parcel for Shiprocket to collect, with the packed
+ * parcel's weight and size, which the courier charges by:
+ * `{ lineIds, weightGrams: 750, lengthCm: 30, breadthCm: 20, heightCm: 10 }`.
+ */
+export const courierBookingRequest = strictObject({
+  lineIds: dispatchRequest.shape.lineIds,
+  weightGrams: wholeNumber('grams', 10, 100_000),
+  lengthCm: wholeNumber('centimetres', 1, 500),
+  breadthCm: wholeNumber('centimetres', 1, 500),
+  heightCm: wholeNumber('centimetres', 1, 500),
+})
+export type CourierBookingRequest = z.input<typeof courierBookingRequest>
+
 /** A buyer's cancellation; the reason is optional. */
 export const buyerCancellation = strictObject({
   reason: text(500).optional(),
@@ -102,14 +123,71 @@ export type PaymentState =
   | 'refunded'
   | 'not_charged'
 
+export const SHIPMENT_STATUSES = [
+  'booking',
+  'booking_failed',
+  'dispatched',
+  'delivered',
+  'cancelled',
+  'returned',
+] as const
+/**
+ * A parcel's state: `booking` while Shiprocket assigns its courier,
+ * `booking_failed` and `cancelled` when its lines went back to waiting for
+ * dispatch, and `returned` when the courier could not deliver it and brought
+ * it back to the seller.
+ */
+export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number]
+
 export interface ShipmentView {
   id: string
+  /** `manual` for the seller's own courier, `shiprocket` when booked here. */
+  provider: 'manual' | 'shiprocket'
   courierName: string
-  trackingNumber: string
+  /** Null while a Shiprocket booking waits for its AWB. */
+  trackingNumber: string | null
   trackingUrl: string | null
-  status: 'dispatched' | 'delivered'
+  status: ShipmentStatus
+  /** What the courier last reported, such as IN TRANSIT; Shiprocket only. */
+  courierStatus: string | null
+  courierStatusAt: Date | null
   dispatchedAt: Date
   deliveredAt: Date | null
+}
+
+/** One report from the courier about a Shiprocket parcel. */
+export interface TrackingEventView {
+  status: string
+  location: string | null
+  happenedAt: Date | null
+}
+
+/** A parcel with its lines and the courier's reports, on an order page. */
+export interface ParcelView extends ShipmentView {
+  lineIds: string[]
+  tracking: TrackingEventView[]
+}
+
+/** A parcel as its seller and administrators see it. */
+export interface SellerParcelView extends ParcelView {
+  sellerId: string
+  weightGrams: number | null
+  lengthCm: number | null
+  breadthCm: number | null
+  heightCm: number | null
+  /**
+   * What the courier collects on delivery: the parcel's share of a cash on
+   * delivery order, 0 when paid online; null for the seller's own courier.
+   */
+  collectPaise: number | null
+  /** Why Shiprocket could not book it. */
+  failureReason: string | null
+  /** The shipping label can be downloaded. */
+  labelReady: boolean
+  /** The courier has not collected it, so the booking can be cancelled. */
+  canCancelBooking: boolean
+  cancelledAt: Date | null
+  returnedAt: Date | null
 }
 
 export interface OrderLineView {
@@ -172,6 +250,8 @@ export interface BuyerOrderView extends OrderTotals {
   canCancel: boolean
   shippingAddress: ShippingAddressSnapshot
   lines: OrderLineView[]
+  /** The parcels the buyer's items travel in, with the courier's reports. */
+  parcels: ParcelView[]
   invoices: InvoiceSummary[]
 }
 
@@ -189,11 +269,13 @@ export interface SellerOrderView {
   lines: OrderLineView[]
   /** The seller's own lines' value after their share of any coupon. */
   sellerTotalPaise: number
+  /** Every parcel of the seller's, including failed and cancelled bookings. */
+  parcels: SellerParcelView[]
   invoices: InvoiceSummary[]
 }
 
 /** One row of the seller's order queue. */
-export type SellerOrderSummary = Omit<SellerOrderView, 'invoices'>
+export type SellerOrderSummary = Omit<SellerOrderView, 'invoices' | 'parcels'>
 
 /** One row of the administrators' order list. */
 export interface AdminOrderSummary {
@@ -253,6 +335,8 @@ export interface AdminOrderView extends OrderTotals {
   buyerEmail: string | null
   shippingAddress: ShippingAddressSnapshot
   lines: OrderLineView[]
+  /** Every parcel of the order, including failed and cancelled bookings. */
+  parcels: SellerParcelView[]
   payments: PaymentView[]
   events: OrderEventView[]
   invoices: InvoiceSummary[]

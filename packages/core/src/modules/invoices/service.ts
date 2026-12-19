@@ -250,22 +250,24 @@ async function insertInvoice(
 const cancellation = strictObject({
   orderId: idOf('an order'),
   reason: text(500),
+  sellerId: idOf('a seller').optional(),
 })
 
 /**
- * Cancels every invoice of an order cancelled before dispatch (step 13),
- * inside the caller's transaction, which runs as `system` and holds the
- * order's row lock. Each number stays used, as GST requires, and each PDF is
- * made again with "Cancelled" on it; until then the old one cannot be
- * downloaded. Returns the invoices this call cancelled, so calling it again
- * changes nothing and returns none.
+ * Cancels every invoice of an order cancelled before dispatch (step 13), or
+ * only `sellerId`'s when every line that seller sent came back undelivered
+ * (step 21), inside the caller's transaction, which runs as `system` and
+ * holds the order's row lock. Each number stays used, as GST requires, and
+ * each PDF is made again with "Cancelled" on it; until then the old one
+ * cannot be downloaded. Returns the invoices this call cancelled, so calling
+ * it again changes nothing and returns none.
  */
 export async function cancelInvoices(
   tx: Transaction,
   queue: JobQueue,
-  input: { orderId: string; reason: string },
+  input: { orderId: string; reason: string; sellerId?: string },
 ): Promise<IssuedInvoice[]> {
-  const { orderId, reason } = parseInput(
+  const { orderId, reason, sellerId } = parseInput(
     cancellation,
     input,
     'Those invoices cannot be cancelled',
@@ -274,7 +276,13 @@ export async function cancelInvoices(
   const cancelled = await tx
     .update(invoices)
     .set({ cancelledAt: sql`now()`, cancelReason: reason, pdfStorageKey: null })
-    .where(and(eq(invoices.orderId, orderId), isNull(invoices.cancelledAt)))
+    .where(
+      and(
+        eq(invoices.orderId, orderId),
+        sellerId ? eq(invoices.sellerId, sellerId) : undefined,
+        isNull(invoices.cancelledAt),
+      ),
+    )
     .returning({
       id: invoices.id,
       sellerId: invoices.sellerId,

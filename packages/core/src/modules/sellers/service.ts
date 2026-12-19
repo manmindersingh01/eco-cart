@@ -996,3 +996,38 @@ export async function getSellerNames(
     .where(inArray(sellers.id, [...new Set(ids)]))
   return new Map(rows.map((row) => [row.id, row.displayName]))
 }
+
+/** Where a courier collects a seller's parcels (backend spec step 21). */
+export interface SellerPickupDetails {
+  id: string
+  legalName: string
+  displayName: string
+  line1: string
+  city: string
+  stateCode: string
+  pincode: string
+  supportEmail: string
+  supportPhone: string
+}
+
+/** The seller's business address and contacts, for booking a pickup. */
+export async function getPickupDetails(
+  tx: Transaction,
+  sellerId: string,
+): Promise<SellerPickupDetails | null> {
+  const [row] = await tx
+    .select({
+      id: sellers.id,
+      legalName: sellers.legalName,
+      displayName: sellers.displayName,
+      line1: sellers.line1,
+      city: sellers.city,
+      stateCode: sellers.stateCode,
+      pincode: sellers.pincode,
+      supportEmail: sellers.supportEmail,
+      supportPhone: sellers.supportPhone,
+    })
+    .from(sellers)
+    .where(eq(sellers.id, sellerId))
+  return row ?? null
+}

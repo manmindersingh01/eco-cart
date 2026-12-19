@@ -15,6 +15,7 @@ import { getDatabase } from '@/lib/db'
 import { formatIndianDate, formatInr } from '@/lib/format'
 import { LINE_STATUS } from '@/lib/order-display'
 import { requireSellerPageContext } from '@/lib/page-auth'
+import { getShiprocket } from '@/lib/shiprocket'
 import { getStorage } from '@/lib/storage'
 
 export const metadata: Metadata = {
@@ -58,23 +59,39 @@ async function Order({ params }: PageProps<'/seller/orders/[id]'>) {
       <DispatchManager
         orderId={order.id}
         cod={order.paymentMethod === 'cod'}
+        courierBooking={getShiprocket() !== null}
         lines={order.lines.map(
-          ({ id: lineId, title, sku, quantity, status, shipment }) => ({
+          ({ id: lineId, title, sku, quantity, status }) => ({
             id: lineId,
             title,
             sku,
             quantity,
             status,
-            shipment: shipment
-              ? {
-                  id: shipment.id,
-                  courierName: shipment.courierName,
-                  trackingNumber: shipment.trackingNumber,
-                  status: shipment.status,
-                }
-              : null,
           }),
         )}
+        parcels={order.parcels.map((parcel) => ({
+          id: parcel.id,
+          provider: parcel.provider,
+          status: parcel.status,
+          courierName: parcel.courierName,
+          trackingNumber: parcel.trackingNumber,
+          trackingUrl: parcel.trackingUrl,
+          courierStatus: parcel.courierStatus,
+          courierStatusAt: parcel.courierStatusAt?.toISOString() ?? null,
+          weightGrams: parcel.weightGrams,
+          lengthCm: parcel.lengthCm,
+          breadthCm: parcel.breadthCm,
+          heightCm: parcel.heightCm,
+          collectPaise: parcel.collectPaise,
+          failureReason: parcel.failureReason,
+          labelReady: parcel.labelReady,
+          canCancelBooking: parcel.canCancelBooking,
+          dispatchedAt: parcel.dispatchedAt.toISOString(),
+          deliveredAt: parcel.deliveredAt?.toISOString() ?? null,
+          lineTitles: order.lines
+            .filter((line) => parcel.lineIds.includes(line.id))
+            .map((line) => `${line.quantity} × ${line.title}`),
+        }))}
       />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <section aria-labelledby="seller-items" className="grid min-w-0 gap-3">
@@ -129,7 +146,11 @@ async function Order({ params }: PageProps<'/seller/orders/[id]'>) {
                       <p className="font-semibold">
                         {line.shipment.courierName}
                       </p>
-                      <p>Tracking: {line.shipment.trackingNumber}</p>
+                      <p>
+                        {line.shipment.trackingNumber
+                          ? `Tracking: ${line.shipment.trackingNumber}`
+                          : 'Courier being booked'}
+                      </p>
                       <p>
                         Dispatched{' '}
                         {formatIndianDate(line.shipment.dispatchedAt)}

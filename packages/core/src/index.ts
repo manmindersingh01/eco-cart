@@ -572,6 +572,35 @@ export {
   dispatchLines,
   markShipmentDelivered,
 } from './modules/orders/fulfilment.ts'
+// Courier booking with Shiprocket (backend spec step 21).
+export {
+  applyCourierReport,
+  BOOK_COURIER_QUEUE,
+  bookCourier,
+  cancelCourierBooking,
+  getShippingLabel,
+  handleCourierWebhook,
+  labelKey,
+  REFRESH_TRACKING_QUEUE,
+  refreshCourierTracking,
+  requestCourierBooking,
+  type CourierJobDependencies,
+  type CourierReportResult,
+} from './modules/orders/courier.ts'
+export { registerCourierJobs } from './modules/orders/courier-jobs.ts'
+export {
+  courierOutcome,
+  createShiprocket,
+  loadShiprocketConfig,
+  readCourierWebhook,
+  SHIPROCKET_API_URL,
+  shiprocketTrackingUrl,
+  ShiprocketError,
+  type CourierOutcome,
+  type CourierReport,
+  type Shiprocket,
+  type ShiprocketConfig,
+} from './lib/shiprocket.ts'
 export {
   findVerifiedPurchase,
   getAdminOrder,
@@ -586,6 +615,7 @@ export type {
   AdminOrderView,
   BuyerOrderSummary,
   BuyerOrderView,
+  CourierBookingRequest,
   DispatchRequest,
   LineStatus,
   OrderLineView,
@@ -594,7 +624,11 @@ export type {
   SellerOrderSummary,
   SellerOrderTab,
   SellerOrderView,
+  ParcelView,
+  SellerParcelView,
+  ShipmentStatus,
   ShipmentView,
+  TrackingEventView,
   VerifiedPurchase,
 } from './modules/orders/types.ts'
 // Returns and refunds (backend spec step 15).

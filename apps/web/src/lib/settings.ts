@@ -3,6 +3,7 @@ import {
   loadAuthConfig,
   loadLedgerConfig,
   loadRazorpayConfig,
+  loadShiprocketConfig,
   loadStorageConfig,
   requireEnv,
   trustedProxyCount,
@@ -24,6 +25,9 @@ export function checkWebSettings(env: NodeJS.ProcessEnv = process.env): void {
   // Razorpay (backend spec step 12): all three keys, or none for cash on
   // delivery only.
   loadRazorpayConfig(env)
+  // Shiprocket (backend spec step 21): all three settings, or none for
+  // parcels sent with the sellers' own couriers.
+  loadShiprocketConfig(env)
   // Sealing sellers' bank account numbers (step 15).
   loadLedgerConfig(env)
 }

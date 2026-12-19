@@ -28,6 +28,7 @@ import {
   refundedSoFar,
 } from '../payments/service.ts'
 import { refundRecord } from '../returns/types.ts'
+import { shipmentViewOf, type ShipmentRow } from './parcels.ts'
 import {
   lockOrder,
   markOrderCancelled,
@@ -85,7 +86,8 @@ const systemFor = (context: RequestContext): RequestContext => ({
   userId: 'userId' in context ? context.userId : undefined,
 })
 
-const shipped = (line: OrderItemRow) => ({
+/** A line as the buyer's emails list it. */
+export const shipped = (line: OrderItemRow) => ({
   title: line.title,
   options: line.options,
   quantity: line.quantity,
@@ -212,7 +214,9 @@ export async function dispatchLines(
  * line of the order is then delivered (or cancelled), the order is
  * completed, and for cash on delivery the cash is recorded as collected:
  * for an order from several sellers, once the last parcel arrives. Marking
- * a delivered parcel again changes nothing.
+ * a delivered parcel again changes nothing. A parcel booked with Shiprocket
+ * is marked delivered when the courier reports it, so only an
+ * administrator may mark one by hand, for example when a report is lost.
  */
 export async function markShipmentDelivered(
   db: Database,
@@ -243,39 +247,22 @@ export async function markShipmentDelivered(
       .select()
       .from(shipments)
       .where(eq(shipments.id, shipmentId))
-    if (parcel!.status === 'delivered') return shipmentView(parcel!)
-
-    const [delivered] = await tx
-      .update(shipments)
-      .set({ status: 'delivered', deliveredAt: sql`now()` })
-      .where(eq(shipments.id, shipmentId))
-      .returning()
-    const lines = await tx
-      .update(orderItems)
-      .set({ status: 'delivered' })
-      .where(
-        and(
-          eq(orderItems.shipmentId, shipmentId),
-          eq(orderItems.status, 'dispatched'),
-        ),
+      .for('update')
+    if (parcel!.status === 'delivered') return shipmentViewOf(parcel!)
+    if (parcel!.status !== 'dispatched') {
+      throw new ConflictError(
+        `This parcel is ${SHIPMENT_WORDS[parcel!.status] ?? parcel!.status}, so it cannot be marked delivered`,
       )
-      .returning({ id: orderItems.id })
-    const actor: OrderActor = {
+    }
+    if (parcel!.provider === 'shiprocket' && context.role === 'seller') {
+      throw new ConflictError(
+        'Shiprocket marks this parcel delivered when the courier reports it',
+      )
+    }
+    const delivered = await deliverParcel(tx, order, parcel!, {
       role: context.role,
       userId: context.userId,
-    }
-    for (const line of lines) {
-      await recordOrderEvent(tx, {
-        orderId: order.id,
-        orderItemId: line.id,
-        actorUserId: actor.userId,
-        actorRole: actor.role,
-        eventType: 'delivered',
-        fromStatus: 'dispatched',
-        toStatus: 'delivered',
-      })
-    }
-    await completeIfDone(tx, order, actor)
+    })
     if (context.role === 'admin') {
       await recordAuditEntry(tx, {
         actorUserId: context.userId,
@@ -288,8 +275,56 @@ export async function markShipmentDelivered(
         ip,
       })
     }
-    return shipmentView(delivered!)
+    return shipmentViewOf(delivered)
   })
+}
+
+const SHIPMENT_WORDS: Record<string, string> = {
+  booking: 'still being booked with Shiprocket',
+  booking_failed: 'a booking that failed',
+  cancelled: 'cancelled',
+  returned: 'back with the seller',
+}
+
+/**
+ * Marks a dispatched parcel of a locked order delivered, with its lines,
+ * and completes the order once nothing in it is still on its way. Used by
+ * the seller or administrator marking it, and by the courier's report.
+ */
+export async function deliverParcel(
+  tx: Transaction,
+  order: OrderRow,
+  parcel: ShipmentRow,
+  actor: OrderActor,
+): Promise<ShipmentRow> {
+  const [delivered] = await tx
+    .update(shipments)
+    .set({ status: 'delivered', deliveredAt: sql`now()` })
+    .where(eq(shipments.id, parcel.id))
+    .returning()
+  const lines = await tx
+    .update(orderItems)
+    .set({ status: 'delivered' })
+    .where(
+      and(
+        eq(orderItems.shipmentId, parcel.id),
+        eq(orderItems.status, 'dispatched'),
+      ),
+    )
+    .returning({ id: orderItems.id })
+  for (const line of lines) {
+    await recordOrderEvent(tx, {
+      orderId: order.id,
+      orderItemId: line.id,
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      eventType: 'delivered',
+      fromStatus: 'dispatched',
+      toStatus: 'delivered',
+    })
+  }
+  await completeIfDone(tx, order, actor)
+  return delivered!
 }
 
 const DONE: readonly string[] = [
@@ -300,7 +335,7 @@ const DONE: readonly string[] = [
 ]
 
 /** Completes a confirmed order whose every line has arrived or was cancelled. */
-async function completeIfDone(
+export async function completeIfDone(
   tx: Transaction,
   order: OrderRow,
   actor: OrderActor,
@@ -336,18 +371,6 @@ async function completeIfDone(
   })
 }
 
-function shipmentView(row: typeof shipments.$inferSelect): ShipmentView {
-  return {
-    id: row.id,
-    courierName: row.courierName,
-    trackingNumber: row.trackingNumber,
-    trackingUrl: row.trackingUrl,
-    status: row.status === 'delivered' ? 'delivered' : 'dispatched',
-    dispatchedAt: row.dispatchedAt,
-    deliveredAt: row.deliveredAt,
-  }
-}
-
 /* Cancellation. */
 
 /**
@@ -375,14 +398,38 @@ async function cancelBeforeDispatch(
         : `Part of order ${order.orderNumber} has been dispatched, so it cannot be cancelled now`,
     )
   }
-  await markOrderCancelled(tx, order, lines, actor, reason)
-  await reverseSales(tx, order.id, order.orderNumber)
-  await cancelInvoices(tx, queue, {
-    orderId: order.id,
-    reason:
+  await cancelWholeOrder(tx, queue, order, lines, actor, {
+    reason,
+    invoiceReason:
       actor.role === 'buyer'
         ? 'Cancelled by the buyer before dispatch'
-        : `Cancelled by EcoKart before dispatch: ${reason}`.slice(0, 500),
+        : `Cancelled by EcoKart before dispatch: ${reason}`,
+  })
+}
+
+/**
+ * Cancels a locked order and settles everything it set in motion, after
+ * the caller checked that it may be cancelled: before dispatch, or when the
+ * courier brought back the last parcel undelivered. `ledgerWhy` and
+ * `invoiceReason` say what happened in the ledger and on the invoices.
+ */
+export async function cancelWholeOrder(
+  tx: Transaction,
+  queue: JobQueue,
+  order: OrderRow,
+  lines: OrderItemRow[],
+  actor: OrderActor,
+  {
+    reason,
+    invoiceReason,
+    ledgerWhy,
+  }: { reason: string; invoiceReason: string; ledgerWhy?: string },
+): Promise<void> {
+  await markOrderCancelled(tx, order, lines, actor, reason)
+  await reverseSales(tx, order.id, order.orderNumber, { why: ledgerWhy })
+  await cancelInvoices(tx, queue, {
+    orderId: order.id,
+    reason: invoiceReason.slice(0, 500),
   })
 
   const paid = (await paymentsOfOrder(tx, order.id)).find(

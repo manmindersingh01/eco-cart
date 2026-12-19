@@ -5,6 +5,7 @@ import {
   withContext,
   type BuyerOrderView,
   type OrderLineView,
+  type ParcelView,
 } from '@ecokart/core'
 import type { Metadata } from 'next'
 import Link from 'next/link'
@@ -20,7 +21,12 @@ import { PageLoading } from '@/components/ui/page-loading'
 import { requireBuyerPage } from '@/lib/buyer-page'
 import { getDatabase } from '@/lib/db'
 import { formatIndianDate } from '@/lib/format'
-import { LINE_STATUS, PAYMENT_STATE, PROGRESS } from '@/lib/order-display'
+import {
+  courierStatusLabel,
+  LINE_STATUS,
+  PAYMENT_STATE,
+  PROGRESS,
+} from '@/lib/order-display'
 import { getRazorpay } from '@/lib/razorpay'
 import { getStorage } from '@/lib/storage'
 import { formatPrice } from '@/lib/storefront-display'
@@ -114,7 +120,12 @@ async function OrderContent({
           <ul className="grid gap-3">
             {order.lines.map((line) => (
               <li key={line.id}>
-                <OrderLine line={line} />
+                <OrderLine
+                  line={line}
+                  parcel={order.parcels.find(
+                    (parcel) => parcel.id === line.shipment?.id,
+                  )}
+                />
               </li>
             ))}
           </ul>
@@ -275,7 +286,13 @@ function OrderBanner({
   return null
 }
 
-function OrderLine({ line }: { line: OrderLineView }) {
+function OrderLine({
+  line,
+  parcel,
+}: {
+  line: OrderLineView
+  parcel: ParcelView | undefined
+}) {
   const status = LINE_STATUS[line.status]
   const options = optionsText(line.options)
   const { shipment } = line
@@ -298,28 +315,7 @@ function OrderLine({ line }: { line: OrderLineView }) {
           </span>
         </p>
         {shipment ? (
-          <div className="mt-2 grid gap-0.5 rounded-lg border bg-surface-subtle p-3 text-sm">
-            <p>
-              {shipment.courierName}, tracking number{' '}
-              <span className="font-mono">{shipment.trackingNumber}</span>
-            </p>
-            <p className="text-xs text-muted">
-              {shipment.deliveredAt
-                ? `Delivered ${formatIndianDate(shipment.deliveredAt)}`
-                : `Dispatched ${formatIndianDate(shipment.dispatchedAt)}`}
-            </p>
-            {shipment.trackingUrl && !shipment.deliveredAt ? (
-              <a
-                href={shipment.trackingUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-fit font-semibold text-brand-strong underline-offset-4 hover:underline"
-              >
-                Track your parcel
-                <span className="sr-only"> (opens in a new tab)</span>
-              </a>
-            ) : null}
-          </div>
+          <ParcelDetails shipment={shipment} parcel={parcel} />
         ) : null}
         {line.status === 'delivered' ? (
           <ReturnRequest lineId={line.id} />
@@ -334,5 +330,100 @@ function OrderLine({ line }: { line: OrderLineView }) {
         ) : null}
       </div>
     </Card>
+  )
+}
+
+function ParcelDetails({
+  shipment,
+  parcel,
+}: {
+  shipment: NonNullable<OrderLineView['shipment']>
+  parcel: ParcelView | undefined
+}) {
+  if (shipment.status === 'booking') {
+    return (
+      <div className="mt-2 rounded-lg border bg-surface-subtle p-3 text-sm">
+        <p>Packed and being handed to the courier.</p>
+        <p className="text-xs text-muted">
+          The tracking number follows in a few minutes.
+        </p>
+      </div>
+    )
+  }
+  if (shipment.status === 'returned') {
+    return (
+      <div className="mt-2 rounded-lg border bg-surface-subtle p-3 text-sm">
+        <p>
+          The courier could not deliver this item and took it back to the
+          seller.
+        </p>
+      </div>
+    )
+  }
+  const delivered = shipment.status === 'delivered'
+  const tracking = parcel?.tracking ?? []
+  return (
+    <div className="mt-2 grid gap-0.5 rounded-lg border bg-surface-subtle p-3 text-sm">
+      <p className="break-words">
+        {shipment.courierName}, tracking number{' '}
+        <span className="font-mono break-all">{shipment.trackingNumber}</span>
+      </p>
+      {shipment.courierStatus && !delivered ? (
+        <p className="font-medium">
+          {courierStatusLabel(shipment.courierStatus)}
+          {shipment.courierStatusAt ? (
+            <span className="font-normal text-muted">
+              {' '}
+              ·{' '}
+              {formatIndianDate(shipment.courierStatusAt, {
+                includeTime: true,
+              })}
+            </span>
+          ) : null}
+        </p>
+      ) : null}
+      <p className="text-xs text-muted">
+        {shipment.deliveredAt
+          ? `Delivered ${formatIndianDate(shipment.deliveredAt)}`
+          : `Dispatched ${formatIndianDate(shipment.dispatchedAt)}`}
+      </p>
+      {shipment.trackingUrl && !delivered ? (
+        <a
+          href={shipment.trackingUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 w-fit items-center font-semibold text-brand-strong underline-offset-4 hover:underline"
+        >
+          Track your parcel
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      ) : null}
+      {tracking.length > 1 ? (
+        <details className="mt-1">
+          <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-brand-strong">
+            Tracking history
+          </summary>
+          <ol className="mt-1 grid gap-2 border-l pl-3">
+            {tracking.toReversed().map((event, index) => (
+              <li key={`${event.status}-${index}`} className="grid">
+                <span>{courierStatusLabel(event.status)}</span>
+                <span className="text-xs text-muted">
+                  {[
+                    event.location,
+                    event.happenedAt
+                      ? formatIndianDate(event.happenedAt, {
+                          includeTime: true,
+                        })
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+    </div>
   )
 }

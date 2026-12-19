@@ -51,6 +51,7 @@ The order follows the delivery timeline and the launch priorities in `CLAUDE.md`
 | 18 | Embeddings, natural-language search, image search, similar products | 6.8 | In progress |
 | 19 | AI listing builder from photos and AI-assisted import mapping | 6.2, 6.7 | In progress: the listing builder is done |
 | 20 | AI screening and the shopping assistant | 6.2, 6.9 | In progress: screening is done |
+| 21 | Courier booking with Shiprocket: pickups, labels, tracking, and parcels that come back | 6.4 | Done (19 December 2026); waits for the client's Shiprocket account to go live |
 
 From 18 October 2026, at the user's request, the remaining steps are built straight from the design doc, without writing their sections here first.
 Three client requests from the same day were built alongside them: a minimum order quantity on each product, one product video next to the photos, and an administrator asking a seller for more verification documents before approval.
@@ -1578,6 +1579,76 @@ The regression test includes another embedded product in the same category, so t
 The strengthened test failed before the fix and all 15 focused search tests passed afterwards.
 The three-size Chrome journey passed, followed by `pnpm check` with 1,283 passing tests and a successful production build.
 
+## Step 21: Courier booking with Shiprocket
+
+Status: Done (19 December 2026), against a stand-in Shiprocket server; the real account is switched on with three settings.
+The project lead asked on 19 December 2026 for courier booking end to end, which quotation 4.0 had left for a later phase.
+
+### Goal
+
+A seller packs a parcel, weighs and measures it, and clicks Book pickup.
+EcoKart books the courier through its own Shiprocket account, the seller prints the label, the courier collects the parcel, and the buyer follows it until it is delivered.
+Cash on delivery is collected by the courier and paid by Shiprocket into EcoKart's bank account, so the seller's ledger stays the one place that says what EcoKart owes each seller.
+
+For example, Asha in Bengaluru orders two steel lunch boxes from Demo Steelworks in Pune with cash on delivery, ₹1,298 in all.
+The seller packs them in one box of 750 g, 25 × 15 × 10 cm, and books a pickup.
+A few seconds later the order shows Delhivery Surface with an AWB, the seller downloads the label, and Asha gets the dispatched email with a tracking link.
+Shiprocket reports the parcel picked up, in transit, out for delivery, and delivered; the order completes and the ₹1,298 is recorded as collected.
+Had Asha refused the parcel, it would come back to the seller, her order would be cancelled, and the two boxes would go back on sale.
+
+### What gets built
+
+1. **The Shiprocket client** in `packages/core/src/lib/shiprocket.ts`, plain fetch with a 15-second timeout per call, from Shiprocket's API reference read on 19 December 2026.
+   It signs in with an API user (`POST /auth/login`), keeps the token for nine of its ten days, and signs in again once when Shiprocket answers 401.
+   It adds pickup locations, creates orders (`/orders/create/adhoc`), assigns the AWB with Shiprocket's own courier choice (`/courier/assign/awb`), schedules the pickup, makes and downloads the label, cancels orders, and reads tracking.
+   Shiprocket answers some failures with 200 and a flag in the body (`awb_assign_status: 0`, `label_created: 0`, `track_status: 0`); the client checks those too.
+   Errors Shiprocket gives for what we sent (400, 404, 409, 422, and a refused AWB) are permanent; anything else is tried again.
+   Money is sent in rupees with two decimals, phone numbers and pincodes as numbers, and an HSN code that starts with 0 is left out, because Shiprocket reads it as a number.
+   Settings: `SHIPROCKET_EMAIL`, `SHIPROCKET_PASSWORD`, and `SHIPROCKET_WEBHOOK_TOKEN` together or none, in both the web app and the worker, and `SHIPROCKET_API_URL` only for a stand-in server, refused in production.
+2. **The tables** (migrations `0044_courier_shipments` and `0045_courier_shipment_grants`): new columns and states on `shipments`, the append-only `shipment_tracking_events`, and `courier_pickup_locations` (design doc 5.7).
+   `shipment_tracking_events` follows `order_events`: the web app may read what its viewer may see of the parcel and add reports as `system`, and a trigger refuses changes.
+   `courier_pickup_locations` is read only by administrators in the web app and written by the worker.
+3. **Booking** in `packages/core/src/modules/orders/courier.ts`, in the orders module because it owns `shipments`.
+   `requestCourierBooking` (`POST /api/seller/orders/[id]/courier-bookings`, answers 202) checks the lines and the phone numbers, and writes the parcel in `booking`, the lines `dispatched`, the events, and the job in one transaction.
+   The worker's `orders.book-courier` job (`bookCourier`) does the rest, as design doc 6.4 describes, and is retried six times over about 20 minutes.
+   Shiprocket's order id is the order number and the start of the parcel's id, such as `EK-261219-000019-479f5dd6`, because Shiprocket never accepts an order id twice, not even a cancelled one.
+   If Shiprocket says the pickup location is wrong (removed in its dashboard, or another account), the address is registered again and the order tried once more.
+4. **Cancelling a booking** with `cancelCourierBooking` (`POST /api/seller/shipments/[id]/cancel-booking`, and the same under `/api/admin/` with an audit entry) while the latest Shiprocket status says the courier has not collected it.
+   Shiprocket is called outside any transaction, then the lines go back to the queue.
+5. **Labels**: `GET /api/shipments/[id]/label` sends the seller (`?as=seller`) or an administrator to a five-minute signed link to the private copy.
+6. **Tracking**: `POST /api/webhooks/courier` (`handleCourierWebhook`) checks the `x-api-key` token before reading the body, and answers 200 for reports it handled, repeated, or could not place, so Shiprocket does not send them again.
+   The hourly `orders.refresh-courier-tracking` job (`refreshCourierTracking`) asks Shiprocket about up to 100 parcels at a time that it has not heard of for three hours.
+   Both go through `applyCourierReport`, which decides by Shiprocket's shipment status code (7 delivered, 10 and 14 back with the seller, 8 and 45 cancelled, 12, 23, 24, 25, 44, and 76 problems), because its words change case from one answer to the next.
+   The webhook's `current_status_id` counts in Shiprocket's other list, the order status codes, so it is never read as a shipment code.
+7. **Parcels that come back** (`returnParcel`): see design doc 6.4 and section 11.
+   `reverseSales` takes the lines to reverse and the words for the entries, and `cancelInvoices` takes a seller, for this.
+8. **Screens**: the seller's order page asks how the parcel travels (Shiprocket pickup or their own courier), takes the weight and size, shows each parcel with its state, the courier's latest status, what the courier collects, the label, tracking, and Cancel pickup, and refreshes itself while a booking is under way.
+   The buyer's order shows the courier's status and a tracking history; the administrator's order shows every parcel, including failed and cancelled bookings, with the same actions.
+9. **The stand-in Shiprocket** (`startFakeShiprocket` in `@ecokart/core/testing`), because Shiprocket has no test environment: every call with real credentials books real couriers.
+   It checks the documented rules (nickname length, phone and pincode types, unique order ids, existing pickup locations) and plays the courier, including the webhook deliveries.
+   `pnpm demo:flow` uses it when the web app, the worker, and the run share local `SHIPROCKET_*` settings (see the comment at the top of `apps/web/scripts/demo-flow.ts`).
+
+### Smaller decisions made in this step
+
+- The lines are dispatched when the seller asks for the pickup, not when the AWB arrives, so the buyer cannot cancel an order the courier is about to collect; a failed booking moves them back with an event.
+- The courier is chosen by the courier rules in Shiprocket's dashboard (cheapest, fastest, or Shiprocket's recommendation), set by EcoKart, which pays.
+- Shiprocket's total, which the courier collects for cash on delivery, is `sub_total + shipping_charges - total_discount`; the coupon is sent once, as `total_discount`, and not again on each item.
+  Check the amount on the first real label before going live (open point 2).
+- Sellers can no longer mark a Shiprocket parcel delivered; the courier's report does it, and an administrator can when a report is lost.
+- The worker now restarts on changes to `packages/core` in `pnpm dev`, not only on its own files, because it runs that code.
+
+### Done when
+
+- `packages/core/src/modules/orders/courier.test.ts` passes: booking, label, email, a retry that resumes, a forgotten pickup address, an expired token, a refused parcel, cancelling before and after collection, the webhook token, delivery with cash collected once, late and repeated reports, a lost parcel, a parcel paid online that comes back, one of two sellers' parcels coming back, and the hourly refresh.
+- `pnpm demo:flow` with the stand-in passes its Shiprocket step through the real HTTP APIs and worker.
+
+### Open points found in this step
+
+1. Before going live: create the API user in Shiprocket (Settings, API; its email must differ from the account's), set the three settings in both the web app and the worker, add the webhook with the token and `https://<domain>/api/webhooks/courier`, set the courier rules, and add money to the wallet.
+2. Book one real parcel and check the cash on delivery amount on the label, the pickup address, and that the first pickup from a new seller address is not held for phone verification in Shiprocket's dashboard; the API reference does not say what an unverified pickup phone blocks.
+3. Cash on delivery parcels sent with the seller's own courier, and refunds for part of an order that came back, wait for the client (design doc section 11).
+4. Shiprocket documents no webhook retries, so the hourly refresh is the safety net; its batch of 100 parcels an hour may need raising once there are thousands of parcels on the road.
+
 ## Change log
 
 - 5 October 2026: File created and step 1 written.
@@ -1663,3 +1734,5 @@ The three-size Chrome journey passed, followed by `pnpm check` with 1,283 passin
   It reuses the order's Razorpay order, refuses an order that is paid, cancelled, or expired, and adds no new way to confirm a payment; the design doc says so in section 6.3, step 5.
 - 27 November 2026: Frontend task 25 reproduced arbitrary similar-product results for a source without a text vector.
   The step 18 correction above restores the documented empty result and strengthens the existing missing-vector regression test.
+- 19 December 2026: Step 21 written and built: courier booking with Shiprocket, from the API reference read that day.
+  The design doc was updated in the same change (sections 1, 2, 3, 3.1, 5.2, 5.7, 6.3, 6.4, 8, 10, and 11).

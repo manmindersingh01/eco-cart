@@ -61,6 +61,7 @@ pnpm downloads the Node.js version from `devEngines.runtime` in `package.json`, 
 - Walk the whole marketplace through the real HTTP APIs, as administrator, seller, and buyer, against a running `pnpm dev`: `pnpm demo:flow` (`DEMO_BASE_URL` for another address).
   It prints each step with a pass or fail mark and the reason, reads sign-in codes from Mailpit, and uses new people and a new product on every run, so it runs again on the same local database.
   The isolated command reports an AI-disabled assistant step as skipped; required commerce and onboarding steps must pass.
+  Online payment and courier booking steps run when the web app, the worker, and the run share local stand-in `RAZORPAY_*` and `SHIPROCKET_*` settings (see the top of `apps/web/scripts/demo-flow.ts`); otherwise they are skipped.
 
 ## Architecture rules
 
@@ -133,6 +134,15 @@ pnpm downloads the Node.js version from `devEngines.runtime` in `package.json`, 
   Keep it that way.
 - Online payment is off while the `RAZORPAY_*` keys are blank, which leaves cash on delivery.
   Tests and local runs use the stand-in Razorpay server `startFakeRazorpay` from `@ecokart/core/testing`, never the real one.
+
+## Couriers
+
+- Shiprocket books couriers through one EcoKart account (decided 19 December 2026, design doc 6.4, backend spec step 21); its client lives in `packages/core/src/lib/shiprocket.ts`.
+  Courier booking is off while the `SHIPROCKET_*` settings are blank, which leaves sellers entering their own courier's tracking number.
+- Booking runs in the worker job `orders.book-courier`, never inside a request, and never calls Shiprocket inside a database transaction: each step saves its answer before the next call, so a retry resumes.
+- Check the `x-api-key` token of a tracking webhook before reading its body, and decide by Shiprocket's shipment status code, not its words, which change case.
+  Every courier report goes through `applyCourierReport`, and a delivered report through the same `deliverParcel` a seller's click uses.
+- Shiprocket has no test environment, so tests and local runs use the stand-in `startFakeShiprocket` from `@ecokart/core/testing`, never the real one.
 
 ## Database and security
 

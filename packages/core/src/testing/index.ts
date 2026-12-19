@@ -16,3 +16,6 @@ export * from './ai.ts'
 
 // Razorpay test server (backend spec step 12).
 export * from './razorpay.ts'
+
+// Shiprocket test server (backend spec step 21).
+export * from './shiprocket.ts'

@@ -39,6 +39,7 @@ import {
   type PaymentRow,
 } from '../payments/service.ts'
 import { getSellerNames } from '../sellers/service.ts'
+import { buyerParcelsOf, parcelsOf, shipmentViewOf } from './parcels.ts'
 import type { OrderItemRow, OrderRow } from './service.ts'
 import {
   LINE_STATUSES,
@@ -158,15 +159,7 @@ async function lineViews(
   const byId = new Map(
     parcels.map((parcel): [string, ShipmentView] => [
       parcel.id,
-      {
-        id: parcel.id,
-        courierName: parcel.courierName,
-        trackingNumber: parcel.trackingNumber,
-        trackingUrl: parcel.trackingUrl,
-        status: parcel.status === 'delivered' ? 'delivered' : 'dispatched',
-        dispatchedAt: parcel.dispatchedAt,
-        deliveredAt: parcel.deliveredAt,
-      },
+      shipmentViewOf(parcel),
     ]),
   )
   return lines.map((line) => ({
@@ -333,6 +326,7 @@ export async function getBuyerOrder(
     ...totalsOf(order),
     shippingAddress: order.shippingAddress,
     lines: await lineViews(tx, photos, lines),
+    parcels: await buyerParcelsOf(tx, order.id),
     invoices,
   }
 }
@@ -498,6 +492,7 @@ export async function getSellerOrder(
   const [view] = await sellerOrderViews(tx, context.sellerId, photos, [order])
   return {
     ...view!,
+    parcels: await parcelsOf(tx, order.id, { sellerId: context.sellerId }),
     invoices: await listOrderInvoices(tx, context, order.id),
   }
 }
@@ -610,6 +605,7 @@ export async function getAdminOrder(
     ...totalsOf(order),
     shippingAddress: order.shippingAddress,
     lines: await lineViews(tx, photos, lines),
+    parcels: await parcelsOf(tx, order.id),
     payments: payments.map((payment) => ({
       id: payment.id,
       provider: payment.provider,

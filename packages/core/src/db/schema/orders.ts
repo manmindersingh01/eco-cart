@@ -123,6 +123,12 @@ export const orders = pgTable(
   ],
 ).enableRLS()
 
+/**
+ * One parcel from one seller (design doc 5.7 and 6.4). A seller records a
+ * parcel sent with their own courier (`manual`), or books it with
+ * Shiprocket, which assigns the courier and the tracking number (AWB) and
+ * then reports its progress.
+ */
 export const shipments = pgTable(
   'shipments',
   {
@@ -133,12 +139,36 @@ export const shipments = pgTable(
     sellerId: uuid('seller_id')
       .notNull()
       .references(() => sellers.id),
+    provider: text('provider').notNull().default('manual'),
     courierName: text('courier_name').notNull(),
-    trackingNumber: text('tracking_number').notNull(),
+    // Null while a Shiprocket booking waits for its AWB.
+    trackingNumber: text('tracking_number'),
     trackingUrl: text('tracking_url'),
     status: text('status').notNull().default('dispatched'),
+    // The packed parcel, which Shiprocket charges by; null for manual ones.
+    weightGrams: integer('weight_grams'),
+    lengthCm: integer('length_cm'),
+    breadthCm: integer('breadth_cm'),
+    heightCm: integer('height_cm'),
+    // Shiprocket's own order and shipment ids, kept as the text it sent.
+    providerOrderId: text('provider_order_id'),
+    providerShipmentId: text('provider_shipment_id'),
+    // What the courier collects on delivery: the parcel's share of a cash
+    // on delivery order, 0 for one paid online; null for manual parcels.
+    collectPaise: paise('collect_paise'),
+    // What the courier last reported, in its own words, such as IN TRANSIT.
+    courierStatus: text('courier_status'),
+    courierStatusAt: timestamptz('courier_status_at'),
+    // When the tracking refresh job last asked Shiprocket about it.
+    trackingCheckedAt: timestamptz('tracking_checked_at'),
+    // The shipping label PDF, copied into the private bucket.
+    labelStorageKey: text('label_storage_key'),
+    // Why a booking failed, for the seller.
+    failureReason: text('failure_reason'),
     dispatchedAt: timestamptz('dispatched_at').notNull().defaultNow(),
     deliveredAt: timestamptz('delivered_at'),
+    cancelledAt: timestamptz('cancelled_at'),
+    returnedAt: timestamptz('returned_at'),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => users.id),
@@ -147,7 +177,34 @@ export const shipments = pgTable(
   },
   (t) => [
     index('shipments_order_id_seller_id_idx').on(t.orderId, t.sellerId),
-    check('shipments_status_check', sql`status in ('dispatched', 'delivered')`),
+    // Tracking updates find their parcel by its AWB.
+    index('shipments_provider_tracking_number_idx')
+      .on(t.provider, t.trackingNumber)
+      .where(sql`tracking_number is not null`),
+    // The tracking refresh job takes the parcels it checked longest ago.
+    index('shipments_courier_refresh_idx')
+      .on(t.status, t.trackingCheckedAt)
+      .where(sql`provider = 'shiprocket'`),
+    check(
+      'shipments_status_check',
+      sql`status in ('booking', 'booking_failed', 'dispatched', 'delivered', 'cancelled', 'returned')`,
+    ),
+    check(
+      'shipments_provider_check',
+      sql`provider in ('manual', 'shiprocket')`,
+    ),
+    check(
+      'shipments_tracking_number_check',
+      sql`tracking_number is not null or status in ('booking', 'booking_failed', 'cancelled')`,
+    ),
+    check(
+      'shipments_manual_status_check',
+      sql`provider <> 'manual' or status in ('dispatched', 'delivered')`,
+    ),
+    check(
+      'shipments_parcel_check',
+      sql`provider <> 'shiprocket' or (weight_grams between 1 and 100000 and length_cm between 1 and 500 and breadth_cm between 1 and 500 and height_cm between 1 and 500 and collect_paise >= 0)`,
+    ),
     webSelect(
       sql`seller_id = ${currentSellerId} or ${fullAccess} or ${isOrderBuyer('shipments.order_id')}`,
     ),
@@ -242,6 +299,82 @@ export const orderItems = pgTable(
     ),
     webInsert(fullAccess),
     webUpdate(sql`seller_id = ${currentSellerId} or ${fullAccess}`),
+    workerPolicy(),
+  ],
+).enableRLS()
+
+/**
+ * What the courier reported about a Shiprocket parcel, oldest first
+ * (design doc 6.4): append only, and each report is kept once however
+ * often it arrives.
+ */
+export const shipmentTrackingEvents = pgTable(
+  'shipment_tracking_events',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    shipmentId: uuid('shipment_id')
+      .notNull()
+      .references(() => shipments.id),
+    // The courier's words, such as IN TRANSIT: Shiprocket's, not ours to list.
+    courierStatus: text('courier_status').notNull(),
+    statusCode: integer('status_code'),
+    location: text('location'),
+    // When the courier says it happened, in India time as Shiprocket sent it.
+    happenedAt: timestamptz('happened_at'),
+    source: text('source').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('shipment_tracking_events_shipment_id_idx').on(
+      t.shipmentId,
+      t.createdAt,
+      t.id,
+    ),
+    unique('shipment_tracking_events_report_key')
+      .on(t.shipmentId, t.courierStatus, t.happenedAt)
+      .nullsNotDistinct(),
+    check(
+      'shipment_tracking_events_source_check',
+      sql`source in ('webhook', 'refresh', 'booking')`,
+    ),
+    // Visible to whoever may see the parcel itself.
+    webSelect(
+      sql`${fullAccess} or exists (select 1 from shipments s where s.id = shipment_tracking_events.shipment_id)`,
+    ),
+    webInsert(fullAccess),
+    workerPolicy(),
+  ],
+).enableRLS()
+
+/**
+ * The pickup addresses registered with Shiprocket, one per seller address:
+ * a seller who moves gets a new one, so parcels already booked keep theirs.
+ */
+export const courierPickupLocations = pgTable(
+  'courier_pickup_locations',
+  {
+    id: uuidPrimaryKey(),
+    sellerId: uuid('seller_id')
+      .notNull()
+      .references(() => sellers.id),
+    provider: text('provider').notNull(),
+    // A hash of the address and contact details it was registered with.
+    addressHash: text('address_hash').notNull(),
+    // The nickname Shiprocket knows it by.
+    locationName: text('location_name').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('courier_pickup_locations_address_key').on(
+      t.provider,
+      t.sellerId,
+      t.addressHash,
+    ),
+    check(
+      'courier_pickup_locations_provider_check',
+      sql`provider = 'shiprocket'`,
+    ),
+    webSelect(fullAccess),
     workerPolicy(),
   ],
 ).enableRLS()

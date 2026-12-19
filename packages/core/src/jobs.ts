@@ -10,6 +10,7 @@ import { importQueues } from './modules/imports/service.ts'
 import { invoiceQueues } from './modules/invoices/service.ts'
 import { ledgerQueues } from './modules/ledger/statements.ts'
 import { notificationQueues } from './modules/notifications/jobs.ts'
+import { courierQueues } from './modules/orders/courier.ts'
 import { orderQueues } from './modules/orders/jobs.ts'
 import { rateLimitQueues } from './modules/rate-limits/jobs.ts'
 import { returnQueues } from './modules/returns/photos.ts'
@@ -31,6 +32,7 @@ export const QUEUES: QueueDefinition[] = [
   ...storefrontCacheQueues,
   ...sellerQueues,
   ...orderQueues,
+  ...courierQueues,
   ...returnQueues,
   ...ledgerQueues,
   ...cartQueues,

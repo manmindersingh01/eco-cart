@@ -10,7 +10,7 @@ It is written in plain language so that both the developer and the client can re
 EcoKart is a multi-vendor marketplace for India with three kinds of users.
 
 - Buyers browse, search, add to cart, pay through Razorpay or cash on delivery, and track orders and returns.
-- Sellers manage their catalogue, stock, dispatch, and earnings through a seller portal.
+- Sellers manage their catalogue, stock, dispatch (with Shiprocket booking the courier, or their own courier), and earnings through a seller portal.
 - Administrators approve sellers and listings, manage categories, coupons, orders, returns, refunds, and platform settings.
 
 On top of the marketplace sits a small AI layer.
@@ -29,10 +29,10 @@ The system has five moving parts.
 | Worker process | Background jobs: AI drafts, embeddings, imports, invoice PDFs, emails, order expiry | A plain Node.js program written in TypeScript, one container built from the same codebase |
 | PostgreSQL | All data, full-text search, vector search (pgvector), and the job queue (pg-boss) | PostgreSQL 16 with pgvector in a Docker container, the same image as local development (not Amazon RDS for now) |
 | Object storage + CDN | Product images, import files, invoice PDFs, static assets | Private S3 bucket behind CloudFront |
-| External services | Razorpay; AI through OpenRouter (DeepSeek V4.1 Flash for chat and vision, Voyage Multimodal 3.5 for embeddings); a transactional email provider; an SMS provider | Client-owned accounts |
+| External services | Razorpay; Shiprocket for couriers; AI through OpenRouter (DeepSeek V4.1 Flash for chat and vision, Voyage Multimodal 3.5 for embeddings); a transactional email provider; an SMS provider | Client-owned accounts |
 
 Everything we host runs in the client's AWS account in the Mumbai region (`ap-south-1`).
-AWS is used for hosting only; AI, payments, email, and SMS are separate client-owned accounts reached over HTTPS.
+AWS is used for hosting only; AI, payments, couriers, email, and SMS are separate client-owned accounts reached over HTTPS.
 
 The web app never does slow work inside a request.
 Anything that talks to an AI model, resizes an image, builds a PDF, sends an email, or processes a file is queued and handled by the worker.
@@ -57,6 +57,7 @@ Each of those can be added later if measurements show a need, and the code is st
 | Media | Direct browser upload to S3 with presigned URLs; worker resizes into fixed sizes | Uploads never pass through the web app. Images are served from CloudFront with immutable cache headers. |
 | Invoice PDFs | pdfmake (open source, MIT) in the worker, with the Noto Sans font (SIL Open Font License) | The layout is plain data, so the format the chartered accountant approves can change without code that draws pages. It breaks long tables across pages, and Noto Sans has the rupee sign. |
 | Payments | Razorpay hosted checkout, Orders API, and signature-verified webhooks | Fixed by the quotation. No card data ever touches EcoKart. |
+| Couriers | Shiprocket, a courier aggregator, through its HTTP API and a token-checked tracking webhook (decided 19 December 2026) | One EcoKart account books every seller's parcels with many couriers, collects cash on delivery into EcoKart's own bank account, and reports each parcel's progress. Sellers can still send a parcel with their own courier and type in its tracking number. |
 | Email and SMS | A transactional email API (Resend or Amazon SES, one adapter either way); an Indian SMS provider with DLT approval (MSG91 or similar) for OTP. Locally, both go to Mailpit, a mail catcher in Docker. | Email OTP works from day one; SMS OTP switches on when DLT approval arrives. |
 | Hosting | AWS Mumbai, hosting only: ECS Fargate for the web and worker containers, PostgreSQL with pgvector in Docker, S3 + CloudFront, Secrets Manager | Client-owned account as the quotation requires. Infrastructure is defined as code, and staging and production are two environments of the same definition. |
 
@@ -71,7 +72,7 @@ Each of those can be added later if measurements show a need, and the code is st
 | S3 | One private bucket per environment for images, import files, and invoice PDFs, with a CORS rule for uploads from the web app's address and a lifecycle rule that deletes unused uploads after a day. Locally, SeaweedFS from `compose.yaml` stands in for it. |
 | CloudFront | One distribution in front of the ALB for TLS and static files, passing page HTML through to Next.js (whose cache is refreshed by tags, section 7), and one in front of the bucket with origin access control for photos |
 | Route 53 + ACM | DNS and certificates |
-| Secrets Manager | Database password, Razorpay keys, AI provider keys, email and SMS keys, injected into task definitions |
+| Secrets Manager | Database password, Razorpay keys, Shiprocket API user and webhook token, AI provider keys, email and SMS keys, injected into task definitions |
 | CloudWatch | Logs from both services and alarms on error rate, queue depth, and database CPU |
 | GitHub Actions | Will build the image, push to ECR, run migrations, deploy staging, and promote to production on approval; today it runs the checks on every pull request |
 
@@ -305,7 +306,7 @@ Three rules keep this maintainable.
 | Sellers | `sellers`, `seller_document_requests`, `seller_document_files` |
 | Catalogue | `categories`, `brands`, `products`, `product_variants`, `product_images`, `product_videos`, `product_moderation`, `product_embeddings` |
 | Cart and promotions | `carts`, `cart_items`, `coupons` |
-| Orders | `orders`, `order_items`, `shipments`, `order_events`, `return_requests`, `return_photos`, `invoices` |
+| Orders | `orders`, `order_items`, `shipments`, `shipment_tracking_events`, `courier_pickup_locations`, `order_events`, `return_requests`, `return_photos`, `invoices` |
 | Payments | `payments`, `payment_events`, `refunds` |
 | Seller money | `seller_ledger_entries`, `seller_bank_accounts`, `settlement_statements` |
 | Reviews | `reviews` |
@@ -313,7 +314,7 @@ Three rules keep this maintainable.
 | AI and search | `ai_requests`, `search_queries` |
 | Platform | `platform_settings`, `content_pages`, `email_outbox`, `audit_logs`, `rate_limits`, `cache_invalidations` |
 
-That is 44 tables, five of them owned by Better Auth, plus the schema that pg-boss creates for itself.
+That is 46 tables, five of them owned by Better Auth, plus the schema that pg-boss creates for itself.
 Better Auth keeps its rate-limit counters in `auth_rate_limits`; our own `rate_limits` table, with a different shape, serves the per-address sign-in code limit, and later checkout, search, and AI.
 
 ### 5.3 Identity
@@ -679,17 +680,51 @@ order_items
   INDEX (seller_id, status, created_at DESC, id DESC)
 
 shipments
-  id               uuid PK
-  order_id         uuid FK orders
-  seller_id        uuid FK sellers
-  courier_name     text
-  tracking_number  text
-  tracking_url     text, nullable
-  status           text   dispatched | delivered
-  dispatched_at, delivered_at
-  created_by       uuid FK users
-  created_at
+  id                    uuid PK
+  order_id              uuid FK orders
+  seller_id             uuid FK sellers
+  provider              text   manual (the seller's own courier) | shiprocket
+  courier_name          text   for Shiprocket, the courier it assigned, such as Delhivery Surface
+  tracking_number       text, nullable   the AWB; null while a Shiprocket booking waits for it
+  tracking_url          text, nullable
+  status                text   booking | booking_failed | dispatched | delivered | cancelled | returned
+                               manual parcels are only dispatched or delivered
+  weight_grams, length_cm, breadth_cm, height_cm   int, the packed parcel; Shiprocket only
+  collect_paise         bigint, nullable   what the courier collects on delivery: the parcel's
+                                           share of a cash on delivery order, 0 when paid online
+  provider_order_id, provider_shipment_id   text, Shiprocket's own ids
+  courier_status        text, nullable   what the courier last reported, in Shiprocket's words
+  courier_status_at     timestamptz      when it happened, so a late report never wins
+  tracking_checked_at   timestamptz      when the refresh job last asked Shiprocket
+  label_storage_key     text, nullable   the shipping label PDF, copied into the private bucket
+  failure_reason        text, nullable   why a booking failed, shown to the seller
+  dispatched_at, delivered_at, cancelled_at, returned_at
+  created_by            uuid FK users
+  created_at, updated_at
   INDEX (order_id, seller_id)
+  INDEX (provider, tracking_number) WHERE tracking_number is not null   tracking updates find their parcel by AWB
+  INDEX (status, tracking_checked_at) WHERE provider = 'shiprocket'      the tracking refresh job
+
+shipment_tracking_events   append only, like order_events
+  id              bigserial PK
+  shipment_id     uuid FK shipments
+  courier_status  text   the courier's words, such as IN TRANSIT
+  status_code     int, nullable   Shiprocket's shipment status code, such as 18
+  location        text, nullable
+  happened_at     timestamptz, nullable
+  source          text   booking | webhook | refresh
+  created_at
+  UNIQUE NULLS NOT DISTINCT (shipment_id, courier_status, happened_at)   a report is kept once
+  INDEX (shipment_id, created_at, id)
+
+courier_pickup_locations   a seller's address as registered with Shiprocket
+  id              uuid PK
+  seller_id       uuid FK sellers
+  provider        text   shiprocket
+  address_hash    text   of the address and contacts it was registered with
+  location_name   text   the nickname Shiprocket knows it by
+  created_at
+  UNIQUE (provider, seller_id, address_hash)
 
 order_events
   id             bigserial PK
@@ -752,6 +787,7 @@ invoices
 
 One buyer order can contain items from several sellers.
 The buyer sees one order; each seller sees only their own lines and dispatches them as their own shipment.
+A seller who moves gets a new pickup location under a new nickname, so parcels already booked keep the address they were collected from.
 GST invoices are issued per seller, so there is one invoice per order per seller.
 The order-level status only tracks payment and cancellation; fulfilment progress lives on the items and shipments.
 
@@ -1087,13 +1123,33 @@ This is the flow that has to be correct under concurrency, so it is spelled out 
 7. `confirmOrderPayment` runs in one transaction: mark the payment captured, mark the order confirmed, write ledger entries for each seller (sale and commission), queue one invoice per seller, queue the order-placed and payment-received emails, and revalidate product caches.
 8. A scheduled job every five minutes cancels orders still `pending_payment` after the configured timeout and restores stock and coupon usage. If a capture webhook arrives for an order that was already cancelled, the payment is stored as captured and the order is flagged in the admin console for a manual refund.
 
-Cash on delivery skips steps 3 to 6 and confirms immediately. Its payment row is marked captured when the seller marks the shipment delivered; for an order from several sellers, when the last parcel is delivered and the order completes.
+Cash on delivery skips steps 3 to 6 and confirms immediately.
+Its payment row is marked captured when the last parcel is delivered and the order completes: when the courier reports it through Shiprocket, or when the seller marks a parcel sent with their own courier delivered.
 
 ### 6.4 Dispatch, delivery, and cancellation
 
-- A seller sees their order lines grouped by order, picks the lines to dispatch, enters courier name and tracking number, and the service creates a `shipments` row, updates the lines to `dispatched`, writes an event, and queues the dispatched email.
+A seller sees their order lines grouped by order, picks the lines travelling in one parcel, and sends it one of two ways.
+
+With Shiprocket (decided 19 December 2026), EcoKart books the courier:
+
+1. The seller weighs and measures the packed parcel and asks for a pickup.
+   In one transaction the service creates a `shipments` row in `booking`, moves the lines to `dispatched` (so the buyer can no longer cancel under the courier), writes the events, and queues the booking job.
+   For cash on delivery it also fixes what the courier collects: the parcel's lines after their coupon share, plus the delivery charge on the order's first parcel, so the parcels of one order add up to what the buyer owes.
+2. The worker books the parcel, saving each answer before the next call, so a retry carries on where the last attempt stopped: it registers the seller's address as a Shiprocket pickup location the first time, creates the Shiprocket order, lets Shiprocket assign the courier and the AWB by the account's courier rules, schedules the pickup, and copies the shipping label into the private bucket.
+   Then the parcel becomes `dispatched`, and the buyer gets the dispatched email with the tracking link.
+3. If Shiprocket refuses the parcel (for example, no courier serves the pincode), or cannot be reached for about 20 minutes, the booking fails: anything made at Shiprocket is cancelled, the lines go back to the seller's queue, and the seller sees Shiprocket's reason.
+4. Until the courier collects it, the seller or an administrator can cancel the pickup; Shiprocket cancels its order first, then the lines go back to the queue.
+5. Shiprocket reports the parcel's progress to our webhook, and a job every hour asks it about parcels nothing was heard of for three hours, so a lost report never leaves a parcel undelivered for good.
+   Each report is kept once in `shipment_tracking_events`, and the buyer sees the courier's latest status and the history.
+   A delivered report marks the parcel delivered exactly as a seller would, which completes the order and records the cash.
+   A parcel the courier brings back undelivered (RTO) cancels its lines, gives their stock back, and takes back what they earned the seller; when nothing else of the order is left, the whole order is cancelled with its invoices, its payment (an online one is flagged for refund), and the buyer's email.
+   A lost or damaged parcel is flagged in the order history for an administrator.
+
+With their own courier, the seller enters the courier's name and tracking number; the service creates a `manual` shipment, updates the lines to `dispatched`, writes an event, and queues the dispatched email, and the seller marks it delivered later.
+
 - Buyers can cancel an order while none of its lines are dispatched. Cancellation restores stock, reverses ledger entries, and for paid orders creates a refund task for the administrator.
 - Marking a shipment delivered sets the lines to `delivered`; when every line of an order is delivered or cancelled the order becomes `completed`.
+  Only an administrator may mark a Shiprocket parcel delivered by hand, for example when the courier's report was lost.
 
 ### 6.5 Returns and refunds
 
@@ -1200,6 +1256,10 @@ Every call is logged in `ai_requests` and counted against the daily platform lim
   They return only the ids of products visitors may see anyway, and the storefront query applies its own checks and row-level security on top.
 - Sign-in codes waiting to be sent are encrypted with `MESSAGE_ENCRYPTION_KEY` and removed once sent.
 - Razorpay webhooks are verified with the webhook secret before anything is read from the payload, and the checkout return is verified with the key secret. No card data is ever received by EcoKart.
+- Shiprocket's tracking webhook carries the token typed into its webhook settings as `x-api-key`; it is compared in constant time before the body is read.
+  Shiprocket signs nothing, so a report can only move a parcel the way the courier would, and the hourly refresh asks Shiprocket's API directly.
+  The address is `/api/webhooks/courier`, because Shiprocket refuses webhook addresses containing words such as "shiprocket", "kartrocket", "sr", or "kr".
+- Shipping labels carry the buyer's address, so the worker copies each one into the private bucket, and sellers and administrators download it through a five-minute signed link.
 - All prices, totals, stock, and permissions are recomputed on the server; the browser is never trusted.
 - Secrets live in environment variables in the hosting platform, never in the repository. Object storage buckets are private and every download of a private file (originals, imports, invoices, buyers' return photos, seller verification documents, settlement statements) is a short-lived signed URL. Only the product photo sizes under `images/` and the converted product videos under `videos/` are public, served through CloudFront with origin access control.
 - Uploads go straight from the browser to the bucket with a signed form that allows one key, one content type, and at most 10 MB for a photo or 50 MB for a video. The worker checks every photo and video and re-encodes it, which removes all metadata such as GPS locations, so nothing a browser sent is ever served as it arrived.
@@ -1227,6 +1287,9 @@ When measurements show pressure, the steps are, in order, and none of them chang
 | Two buyers buy the last unit | Conditional stock decrement in one statement; the second transaction rolls back. |
 | Razorpay replays a webhook or sends it twice | Unique `(provider, event_id)` in `payment_events`; replays are no-ops. |
 | Webhook arrives after the order was auto-cancelled | Payment recorded as captured and flagged for manual refund in the admin console. |
+| Shiprocket is slow or down when a seller books a pickup | The booking runs in the worker with retries for about 20 minutes, resuming from its last saved step, and then fails plainly, giving the lines back to the seller. |
+| A courier report is lost or arrives twice or late | Reports are kept once; a late one never overwrites a newer status; every hour Shiprocket is asked about parcels that went quiet. |
+| A cash on delivery parcel is refused and comes back (RTO) | Its lines are cancelled, the stock returns, and the seller's ledger is reversed; the whole order is cancelled when nothing else is left. |
 | Gateway is slow or down at checkout | Gateway call happens after the database transaction commits; failure triggers a compensating rollback. |
 | Filtered vector search returns too few rows | Over-fetch candidates and fall back to keyword search when the filtered vector result is short. |
 | Row-level security breaks with connection pooling | Session variables are set with `SET LOCAL` inside a transaction, so they end with it, on our own pools today and with a transaction-mode pooler if one is added. |
@@ -1260,5 +1323,8 @@ When measurements show pressure, the steps are, in order, and none of them chang
 | EcoKart's own invoices | Decided 12 October 2026: not part of the launch build; for the client's chartered accountant | An invoice from EcoKart for the delivery charge, if the delivery charge belongs to EcoKart, and for the commission it charges sellers, decided with the chartered accountant | Leave both to EcoKart's own accounting software |
 | GST rates that depend on price | Open | Clothing and footwear are taxed at 5% up to ₹2,500 a piece and 18% above it. An optional price limit and higher rate on the category, applied to each order line from its own price at checkout. Until the chartered accountant agrees, approval copies the category's single rate (backend spec, step 7); it must be settled before checkout freezes rates on order lines (step 12). | A rate per product set by hand, or separate categories per price band |
 | Delivery phone | Open | An Indian mobile number, because couriers call or text the person receiving the parcel (backend spec, step 10) | Any phone number in international format |
+| Courier booking | Decided 19 December 2026 by the project lead, moving it forward from the later phase in quotation 4.0 | Shiprocket, with one EcoKart account: EcoKart's wallet pays the couriers, Shiprocket's courier rules choose the courier, and cash on delivery is paid into EcoKart's bank account. Sellers keep the option of their own courier. Switched off while the `SHIPROCKET_*` settings are blank. | Each seller's own Shiprocket account, or manual courier entry only |
+| A cash on delivery parcel sent with the seller's own courier | Open | Allowed, as before Shiprocket. The cash then reaches the seller while the ledger says EcoKart owes them the sale, so either cash on delivery orders must go through Shiprocket, or the ledger needs an entry for cash the seller collected | Require Shiprocket for cash on delivery |
+| Part of an order coming back undelivered | Open | Its lines are cancelled, stock and ledger are corrected, and the seller's invoice is cancelled when all their lines came back; the money is flagged in the order history for an administrator: a refund in the Razorpay dashboard for an online order, or less cash collected for cash on delivery. A partial refund outside a return has no screen yet. | A screen to record a partial refund of undelivered lines |
 
 Open rows are recommendations and are built as written unless the client decides otherwise.

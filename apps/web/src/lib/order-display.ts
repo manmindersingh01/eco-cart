@@ -33,3 +33,53 @@ export const LINE_STATUS: Record<LineStatus, { label: string; tone: Tone }> = {
   return_requested: { label: 'Return requested', tone: 'warning' },
   returned: { label: 'Returned', tone: 'neutral' },
 }
+
+/*
+ * What the courier last reported about a Shiprocket parcel, in plain words.
+ * Shiprocket writes its statuses in capitals, such as OUT FOR DELIVERY, and
+ * changes their case from one answer to the next, so they are matched in
+ * capitals; anything not listed is shown in sentence case.
+ */
+const COURIER_WORDS: Record<string, string> = {
+  'AWB ASSIGNED': 'Courier assigned',
+  'LABEL GENERATED': 'Label ready',
+  'PICKUP SCHEDULED': 'Pickup scheduled',
+  'PICKUP GENERATED': 'Pickup scheduled',
+  'PICKUP QUEUED': 'Pickup scheduled',
+  'PICKUP RESCHEDULED': 'Pickup rescheduled',
+  'PICKUP BOOKED': 'Pickup scheduled',
+  'SHIPMENT BOOKED': 'Pickup scheduled',
+  'MANIFEST GENERATED': 'Ready for pickup',
+  'OUT FOR PICKUP': 'Courier on the way to collect it',
+  'PICKUP ERROR': 'Pickup missed; the courier will try again',
+  'PICKUP EXCEPTION': 'Pickup missed; the courier will try again',
+  'PICKED UP': 'Picked up',
+  SHIPPED: 'Shipped',
+  'IN TRANSIT': 'In transit',
+  'REACHED AT DESTINATION HUB': 'At the nearest courier hub',
+  'OUT FOR DELIVERY': 'Out for delivery',
+  UNDELIVERED: 'Delivery attempted; the courier will try again',
+  DELAYED: 'Delayed',
+  DELIVERED: 'Delivered',
+  'RTO INITIATED': 'Returning to the seller',
+  'RTO IN TRANSIT': 'Returning to the seller',
+  'RTO NDR': 'Returning to the seller',
+  'RTO OFD': 'Returning to the seller',
+  'RTO DELIVERED': 'Returned to the seller',
+  'RTO ACKNOWLEDGED': 'Returned to the seller',
+  CANCELED: 'Cancelled',
+  CANCELLED: 'Cancelled',
+  LOST: 'Lost by the courier',
+  DAMAGED: 'Damaged in transit',
+}
+
+export function courierStatusLabel(status: string): string {
+  const words = status
+    .trim()
+    .replaceAll(/[\s_]+/g, ' ')
+    .toUpperCase()
+  const known = COURIER_WORDS[words]
+  if (known) return known
+  const lower = words.toLowerCase()
+  return lower.charAt(0).toUpperCase() + lower.slice(1)
+}

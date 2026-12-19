@@ -2,14 +2,17 @@ import {
   createDatabase,
   createObjectStorage,
   createPool,
+  createShiprocket,
   loadNotificationConfig,
   QUEUES,
   registerCartJobs,
+  registerCourierJobs,
   registerLedgerJobs,
   registerNotificationJobs,
   registerOrderJobs,
   registerRateLimitJobs,
   registerStorefrontCacheJobs,
+  type ShiprocketConfig,
   type StorageConfig,
 } from '@ecokart/core'
 import {
@@ -32,6 +35,11 @@ export interface WorkerOptions {
   videoTools: VideoTools
   /** Null when AI_ENABLED is false. The AI jobs build their models from it. */
   ai: AiSettings | null
+  /**
+   * Null while the SHIPROCKET_* settings are blank, which leaves sellers
+   * recording parcels sent with their own courier (backend spec step 21).
+   */
+  shiprocket: ShiprocketConfig | null
 }
 
 export interface RunningWorker {
@@ -101,6 +109,13 @@ export async function startWorker(
     storage: createObjectStorage(options.storage),
   })
   await registerOrderJobs(boss, { db })
+  await registerCourierJobs(boss, {
+    db,
+    shiprocket: options.shiprocket
+      ? createShiprocket(options.shiprocket)
+      : null,
+    storage: createObjectStorage(options.storage),
+  })
   await registerReturnJobs(boss, {
     db,
     storage: createObjectStorage(options.storage),

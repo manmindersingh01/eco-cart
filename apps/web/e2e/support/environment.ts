@@ -137,5 +137,10 @@ export function childEnvironment(
     RAZORPAY_KEY_SECRET: '',
     RAZORPAY_WEBHOOK_SECRET: '',
     RAZORPAY_API_URL: '',
+    // A developer's real Shiprocket account would book real couriers.
+    SHIPROCKET_EMAIL: '',
+    SHIPROCKET_PASSWORD: '',
+    SHIPROCKET_WEBHOOK_TOKEN: '',
+    SHIPROCKET_API_URL: '',
   }
 }

@@ -104,8 +104,16 @@ try {
     env.RAZORPAY_KEY_ID = 'rzp_test_ecokartdemo'
     env.RAZORPAY_KEY_SECRET = resources.id + '-test-key'
     env.RAZORPAY_WEBHOOK_SECRET = resources.id + '-test-webhook'
-    env.RAZORPAY_API_URL = `http://127.0.0.1:${await availablePort(port + 1)}`
+    const razorpayPort = await availablePort(port + 1)
+    env.RAZORPAY_API_URL = `http://127.0.0.1:${razorpayPort}`
     if (payments) env.E2E_PAYMENTS = '1'
+    if (demo) {
+      // The demo also plays Shiprocket for its courier step.
+      env.SHIPROCKET_EMAIL = 'api@ecokart.test'
+      env.SHIPROCKET_PASSWORD = resources.id + '-test-password'
+      env.SHIPROCKET_WEBHOOK_TOKEN = resources.id + '-test-webhook-token'
+      env.SHIPROCKET_API_URL = `http://127.0.0.1:${await availablePort(razorpayPort + 1)}`
+    }
   }
   env.E2E_RESULTS_DIR = join(runDir, 'test-results')
   env.E2E_REPORT_DIR = join(runDir, 'playwright-report')

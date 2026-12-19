@@ -71,7 +71,9 @@ export async function recordSales(
 
 /**
  * Takes back what an order's lines earned their sellers, for an order
- * cancelled before dispatch: a `refund_reversal` of each line's sales and a
+ * cancelled before dispatch, or only for `lineIds`, the lines of a parcel
+ * the courier brought back undelivered, with `why` saying what happened in
+ * the entries' descriptions: a `refund_reversal` of each line's sales and a
  * `commission_reversal` of its commission. It reverses the entries as they
  * stand, so calling it again writes nothing, and an order that never earned
  * anything (one that was never paid) gets no entries.
@@ -80,7 +82,12 @@ export async function reverseSales(
   tx: Transaction,
   orderId: string,
   orderNumber: string,
+  {
+    lineIds,
+    why = 'cancelled before dispatch',
+  }: { lineIds?: readonly string[]; why?: string } = {},
 ): Promise<void> {
+  if (lineIds?.length === 0) return
   const balances = await tx
     .select({
       sellerId: sellerLedgerEntries.sellerId,
@@ -92,6 +99,9 @@ export async function reverseSales(
     .where(
       and(
         eq(sellerLedgerEntries.orderId, orderId),
+        lineIds
+          ? inArray(sellerLedgerEntries.orderItemId, [...lineIds])
+          : undefined,
         inArray(sellerLedgerEntries.entryType, [
           'sale',
           'refund_reversal',
@@ -116,7 +126,7 @@ export async function reverseSales(
               ...common,
               entryType: 'refund_reversal',
               amountPaise: -sale,
-              description: `Order ${orderNumber} cancelled before dispatch`,
+              description: `Order ${orderNumber} ${why}`,
             },
           ]
         : []),
@@ -126,7 +136,7 @@ export async function reverseSales(
               ...common,
               entryType: 'commission_reversal',
               amountPaise: -commission,
-              description: `Commission returned: order ${orderNumber} cancelled before dispatch`,
+              description: `Commission returned: order ${orderNumber} ${why}`,
             },
           ]
         : []),

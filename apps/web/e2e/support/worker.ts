@@ -1,6 +1,7 @@
 import {
   loadAiConfig,
   loadNotificationConfig,
+  loadShiprocketConfig,
   loadStorageConfig,
 } from '@ecokart/core'
 import { loadVideoTools } from '@ecokart/core/worker'
@@ -14,6 +15,7 @@ const worker = await startWorker({
   storage: loadStorageConfig(),
   videoTools: loadVideoTools(),
   ai: loadAiConfig(),
+  shiprocket: loadShiprocketConfig(),
 })
 process.send?.({ event: 'ready' })
 let stopping = false

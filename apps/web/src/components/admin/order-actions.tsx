@@ -258,6 +258,41 @@ export function AdminDeliveryAction({
   )
 }
 
+/** Cancels a parcel's Shiprocket pickup before the courier collects it. */
+export function AdminCourierCancelAction({
+  shipmentId,
+  trackingNumber,
+}: {
+  shipmentId: string
+  trackingNumber: string
+}) {
+  const action = useOrderAction()
+  return (
+    <div className="grid gap-3">
+      {action.feedback}
+      <div>
+        <ConfirmationDialog
+          title={`Cancel the pickup of ${trackingNumber}?`}
+          description="Shiprocket cancels the booking, the courier does not come, and the items go back to the seller's list to dispatch."
+          trigger={action.pending ? 'Saving...' : 'Cancel pickup'}
+          confirmLabel="Cancel pickup"
+          dismissLabel="Keep pickup"
+          danger
+          triggerDisabled={action.pending}
+          confirmDisabled={action.pending}
+          onConfirm={() =>
+            void action.save(
+              `/api/admin/shipments/${shipmentId}/cancel-booking`,
+              undefined,
+              'Pickup cancelled.',
+            )
+          }
+        />
+      </div>
+    </div>
+  )
+}
+
 export function AdminInvoiceAction({
   invoiceId,
   invoiceNumber,

@@ -309,6 +309,20 @@
       "when": 1792444722486,
       "tag": "0043_buyer_seller_role",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797703106547,
+      "tag": "0044_courier_shipments",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797703106981,
+      "tag": "0045_courier_shipment_grants",
+      "breakpoints": true
     }
   ]
 }

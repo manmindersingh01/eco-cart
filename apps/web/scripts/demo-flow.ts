@@ -9,13 +9,16 @@ import {
   formatRupees,
   loadAuthConfig,
   loadRazorpayConfig,
+  loadShiprocketConfig,
   requireEnv,
 } from '@ecokart/core'
 import {
   createTestVideo,
   startFakeRazorpay,
+  startFakeShiprocket,
   testPdf,
   type FakeRazorpay,
+  type FakeShiprocket,
 } from '@ecokart/core/testing'
 
 /*
@@ -26,8 +29,8 @@ import {
  * A buyer applies to sell and an administrator approves them (or, with
  * `--seller-joins created`, the administrator creates the seller), the
  * seller lists a product, a buyer orders it with cash on delivery and
- * online, the seller delivers it, and the money reaches the seller's ledger
- * and a payout. Online payment runs against the stand-in Razorpay server
+ * online, the seller delivers it, Shiprocket carries two more parcels, and
+ * the money reaches the seller's ledger and a payout. Online payment runs against the stand-in Razorpay server
  * when the web app's RAZORPAY_* settings point at a local address. Every run uses new people and a new
  * product, so it can run again and again on the same local database. Sign-in
  * codes are read from Mailpit, so it only works against the local services.
@@ -89,6 +92,32 @@ if (!razorpayConfig || !razorpayUrl) {
     keySecret: razorpayConfig.keySecret,
     webhookSecret: razorpayConfig.webhookSecret,
     port: Number(razorpayUrl.port),
+  })
+}
+
+/*
+ * Courier booking. Shiprocket has no test environment, so a local run gives
+ * the web app, the worker, and this script the same stand-in settings, for
+ * example:
+ *   SHIPROCKET_EMAIL=api@ecokart.test SHIPROCKET_PASSWORD=demo-shiprocket-password
+ *   SHIPROCKET_WEBHOOK_TOKEN=demoshiprockettoken0123456789 SHIPROCKET_API_URL=http://127.0.0.1:4791
+ * The script then plays Shiprocket and its couriers on that port.
+ */
+const shiprocketConfig = loadShiprocketConfig()
+const shiprocketUrl = shiprocketConfig ? new URL(shiprocketConfig.apiUrl) : null
+let shiprocketOff: string | null = null
+let shiprocket: FakeShiprocket | null = null
+if (!shiprocketConfig || !shiprocketUrl) {
+  shiprocketOff =
+    'courier booking is off: start the web app, the worker, and this run with SHIPROCKET_EMAIL, SHIPROCKET_PASSWORD, SHIPROCKET_WEBHOOK_TOKEN, and SHIPROCKET_API_URL=http://127.0.0.1:<port> for the stand-in'
+} else if (!['127.0.0.1', 'localhost'].includes(shiprocketUrl.hostname)) {
+  shiprocketOff = `SHIPROCKET_API_URL is ${shiprocketUrl.origin}, not a local stand-in; the demo never books a real courier`
+} else {
+  shiprocket = await startFakeShiprocket({
+    email: shiprocketConfig.email,
+    password: shiprocketConfig.password,
+    webhookToken: shiprocketConfig.webhookToken,
+    port: Number(shiprocketUrl.port),
   })
 }
 
@@ -1423,6 +1452,180 @@ const steps: Step[] = [
     },
   },
   {
+    name: 'Shiprocket books a cash on delivery parcel, the courier delivers it, and a parcel that comes back cancels its order',
+    async run() {
+      if (!shiprocket) skip(shiprocketOff ?? 'courier booking is off')
+      const courier = shiprocket
+      const stockBefore = await stockNow()
+
+      async function placeCashOrder() {
+        const added = expectStatus(
+          await buyer.post('/api/cart/items', {
+            // The product's minimum quantity.
+            variantId: story.variantId,
+            quantity: 2,
+          }),
+          200,
+          'Adding 2 to the cart',
+        )
+        const placed = expectStatus(
+          await buyer.post('/api/checkout', {
+            addressId: story.addressId,
+            paymentMethod: 'cod',
+            expectedTotalPaise: Number(text(added, 'cart.totalPaise')),
+          }),
+          201,
+          'Placing the cash on delivery order',
+        )
+        return {
+          id: text(placed, 'order.id'),
+          number: text(placed, 'order.orderNumber'),
+          totalPaise: Number(text(placed, 'order.totalPaise')),
+        }
+      }
+
+      /** The seller books the pickup and the worker gets its AWB. */
+      async function bookPickup(orderId: string) {
+        const detail = expectStatus(
+          await seller.get(`/api/seller/orders/${orderId}`),
+          200,
+          'The seller’s order',
+        )
+        const requested = expectStatus(
+          await seller.post(`/api/seller/orders/${orderId}/courier-bookings`, {
+            lineIds: list(detail, 'order.lines').map((line) => String(line.id)),
+            weightGrams: 750,
+            lengthCm: 25,
+            breadthCm: 15,
+            heightCm: 10,
+          }),
+          202,
+          'Booking the pickup',
+        )
+        if (text(requested, 'order.parcels.0.status') !== 'booking') {
+          fail('the parcel is not being booked')
+        }
+        return waitFor(
+          'the worker to book the parcel with Shiprocket',
+          async () => {
+            const now = expectStatus(
+              await seller.get(`/api/seller/orders/${orderId}`),
+              200,
+              'The seller’s order',
+            )
+            const [parcel] = list(now, 'order.parcels')
+            if (parcel?.status === 'booking_failed') {
+              fail(`the booking failed: ${String(parcel.failureReason)}`)
+            }
+            return parcel?.status === 'dispatched'
+              ? {
+                  id: String(parcel.id),
+                  awb: String(parcel.trackingNumber),
+                  courier: String(parcel.courierName),
+                }
+              : undefined
+          },
+          30,
+        )
+      }
+
+      /** The courier moves the parcel, and Shiprocket tells the webhook. */
+      async function courierReports(awb: string, code: number, token?: string) {
+        const delivery = courier.move(awb, code)
+        return fetch(`${baseUrl}/api/webhooks/courier`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-api-key': token ?? delivery.token,
+          },
+          body: delivery.rawBody,
+        })
+      }
+
+      // The first order: booked, labelled, tracked, and delivered.
+      const first = await placeCashOrder()
+      const since = Date.now() - 1000
+      const parcel = await bookPickup(first.id)
+      const booked = courier.orderOfAwb(parcel.awb)
+      if (!booked) fail('Shiprocket has no order for the AWB')
+      if (Math.round(booked.collectRupees * 100) !== first.totalPaise) {
+        fail(
+          `the courier would collect ₹${booked.collectRupees}, but the buyer owes ${formatRupees(first.totalPaise)}`,
+        )
+      }
+      const email = await emailSentTo(
+        emails.buyer,
+        since,
+        /dispatch|shipped|on its way/i,
+      )
+      const label = await seller.call(
+        'GET',
+        `/api/shipments/${parcel.id}/label?as=seller`,
+        undefined,
+        { redirect: 'manual' },
+      )
+      if (label.status !== 302)
+        fail(`the label link answered ${describe(label)}`)
+      const pdf = Buffer.from(
+        await (await fetch(label.headers.get('location')!)).arrayBuffer(),
+      )
+      if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-')
+        fail('the label is not a PDF')
+      const cancel = await buyer.post(
+        `/api/account/orders/${first.id}/cancel`,
+        {},
+      )
+      if (cancel.status !== 409)
+        fail(`cancelling a dispatched order answered ${describe(cancel)}`)
+      const forged = await courierReports(parcel.awb, 42, 'not-the-token')
+      if (forged.status !== 401)
+        fail(`a webhook with a wrong token answered ${forged.status}`)
+      for (const code of [18, 17, 7]) {
+        const answer = await courierReports(parcel.awb, code)
+        if (answer.status !== 200)
+          fail(`the courier's report ${code} answered ${answer.status}`)
+      }
+      const delivered = expectStatus(
+        await buyer.get(`/api/account/orders/${first.id}`),
+        200,
+        'The buyer’s order',
+      )
+      if (
+        text(delivered, 'order.status') !== 'completed' ||
+        text(delivered, 'order.paymentState') !== 'paid'
+      ) {
+        fail(
+          `the delivered order is ${text(delivered, 'order.status')} and ${text(delivered, 'order.paymentState')}`,
+        )
+      }
+      const reports = list(delivered, 'order.parcels.0.tracking').length
+
+      // The second order: the buyer refuses it and it comes back.
+      const second = await placeCashOrder()
+      const returning = await bookPickup(second.id)
+      for (const code of [42, 21, 9, 46, 10]) {
+        const answer = await courierReports(returning.awb, code)
+        if (answer.status !== 200)
+          fail(`the courier's report ${code} answered ${answer.status}`)
+      }
+      const returned = expectStatus(
+        await buyer.get(`/api/account/orders/${second.id}`),
+        200,
+        'The buyer’s returned order',
+      )
+      if (text(returned, 'order.status') !== 'cancelled') {
+        fail(`the returned order is ${text(returned, 'order.status')}`)
+      }
+      const stockAfter = await stockNow()
+      if (stockAfter !== stockBefore - 2) {
+        fail(
+          `stock went ${stockBefore} -> ${stockAfter}, expected only the delivered 2 sold`,
+        )
+      }
+      return `${first.number} booked with ${parcel.courier} (AWB ${parcel.awb}), the courier collects ${formatRupees(first.totalPaise)}, label downloaded, the buyer got "${email}", delivered and paid after ${reports} courier reports; ${second.number} came back and was cancelled; stock ${stockBefore} -> ${stockAfter}; a forged webhook got ${forged.status}`
+    },
+  },
+  {
     name: 'The buyer asks to return one box, and the seller sees the request',
     async run() {
       const asked = expectStatus(
@@ -1618,6 +1821,7 @@ for (const step of steps) {
   }
 }
 await razorpay?.close()
+await shiprocket?.close()
 console.info(
   `\n${counts.pass} passed, ${counts.fail} failed, ${counts.skip} skipped`,
 )

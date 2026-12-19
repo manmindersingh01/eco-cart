@@ -51,6 +51,7 @@ const options = () => ({
   storage: loadStorageConfig(),
   videoTools: loadVideoTools(),
   ai: null,
+  shiprocket: null,
 })
 
 test('starts the job queue against the database and stops cleanly', async () => {
