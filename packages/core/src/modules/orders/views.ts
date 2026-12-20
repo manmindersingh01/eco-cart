@@ -546,6 +546,7 @@ export async function listAdminOrders(
     status?: string
     needsRefund?: boolean
     orderNumber?: string
+    sellerId?: string
   } = {},
 ): Promise<Page<AdminOrderSummary>> {
   assertAdmin(context)
@@ -553,6 +554,10 @@ export async function listAdminOrders(
     throw new ValidationError('That order list is not valid', [
       `status must be one of ${ORDER_STATUSES.join(', ')}`,
     ])
+  }
+  const sellerId = options.sellerId || undefined
+  if (sellerId && !isUuid(sellerId)) {
+    throw new ValidationError('Choose a valid seller')
   }
   const limit = pageSize(options.limit)
   const owesRefund = and(
@@ -571,6 +576,9 @@ export async function listAdminOrders(
       and(
         options.status ? eq(orders.status, options.status) : undefined,
         options.needsRefund ? owesRefund : undefined,
+        sellerId
+          ? sql`exists (select 1 from ${orderItems} where ${orderItems.orderId} = ${qualified(orders.id)} and ${orderItems.sellerId} = ${sellerId})`
+          : undefined,
         options.orderNumber
           ? eq(orders.orderNumber, options.orderNumber.trim().toUpperCase())
           : undefined,
@@ -581,6 +589,30 @@ export async function listAdminOrders(
     )
     .orderBy(desc(orders.createdAt), desc(orders.id))
     .limit(limit + 1)
+  const visibleIds = rows.slice(0, limit).map((row) => row.order.id)
+  const sellerLines = visibleIds.length
+    ? await tx
+        .select({
+          orderId: orderItems.orderId,
+          sellerId: orderItems.sellerId,
+          status: orderItems.status,
+          shipmentId: orderItems.shipmentId,
+        })
+        .from(orderItems)
+        .where(
+          and(
+            inArray(orderItems.orderId, visibleIds),
+            sellerId ? eq(orderItems.sellerId, sellerId) : undefined,
+          ),
+        )
+        .orderBy(asc(orderItems.sellerId))
+    : []
+  const linesByOrder = Map.groupBy(sellerLines, (line) => line.orderId)
+  const sellerNames = await getSellerNames(
+    tx,
+    sellerLines.map((line) => line.sellerId),
+  )
+  const awaitingPickup = await parcelsAwaitingPickup(tx, visibleIds)
   return toPage(
     rows,
     limit,
@@ -594,6 +626,19 @@ export async function listAdminOrders(
       buyerName: row.order.buyerName,
       totalPaise: row.order.totalPaise,
       needsRefund: row.needsRefund,
+      sellers: Array.from(
+        Map.groupBy(
+          linesByOrder.get(row.order.id) ?? [],
+          (line) => line.sellerId,
+        ),
+        ([id, lines]) => ({
+          id,
+          name: sellerNames.get(id) ?? null,
+          progress: lines.every((line) => line.status === 'cancelled')
+            ? ('cancelled' as const)
+            : progressOf(row.order.status, lines, awaitingPickup),
+        }),
+      ),
     }),
     (row) =>
       newestFirstCursor({ cursorTime: row.cursorTime, id: row.order.id }),

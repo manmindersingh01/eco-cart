@@ -3,6 +3,7 @@ export type OrderFilters = {
   orderNumber?: string
   needsRefund?: string
   cursor?: string
+  sellerId?: string
 }
 
 const first = (value: string | string[] | undefined) =>
@@ -12,10 +13,12 @@ export function orderFilters(
   query: Record<string, string | string[] | undefined>,
 ): OrderFilters {
   return Object.fromEntries(
-    ['status', 'orderNumber', 'needsRefund', 'cursor'].flatMap((key) => {
-      const value = first(query[key])
-      return value ? [[key, value]] : []
-    }),
+    ['status', 'orderNumber', 'needsRefund', 'sellerId', 'cursor'].flatMap(
+      (key) => {
+        const value = first(query[key])
+        return value ? [[key, value]] : []
+      },
+    ),
   )
 }
 

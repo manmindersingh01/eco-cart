@@ -295,6 +295,7 @@ export type SellerOrderSummary = Omit<
 
 /** One row of the administrators' order list. */
 export interface AdminOrderSummary {
+  sellers: { id: string; name: string | null; progress: OrderProgress }[]
   id: string
   orderNumber: string
   placedAt: Date

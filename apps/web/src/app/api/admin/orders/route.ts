@@ -15,6 +15,7 @@ export const GET = handleErrors(async (request: Request) => {
     listAdminOrders(tx, context, {
       ...pageQuery(request),
       status: query.get('status') ?? undefined,
+      sellerId: query.get('sellerId') ?? undefined,
       needsRefund: query.get('needsRefund') === 'true',
       orderNumber: query.get('orderNumber') ?? undefined,
     }),

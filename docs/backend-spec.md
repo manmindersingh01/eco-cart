@@ -1672,7 +1672,18 @@ Shiprocket can also send the buyer its own SMS and WhatsApp updates; if they are
 3. Cash on delivery parcels sent with the seller's own courier, and refunds for part of an order that came back, wait for the client (design doc section 11).
 4. Shiprocket documents no webhook retries, so the hourly refresh is the safety net; its batch of 100 parcels an hour may need raising once there are thousands of parcels on the road.
 
+## Admin order monitoring
+
+The admin order list keeps its existing order filters and newest-first order cursor.
+Add a seller UUID filter against order lines and batch-read the seller groups for the orders on the page.
+Each group shows progress from its own lines and the existing Shiprocket pickup classification.
+Use the existing order line order-ID index for these bounded reads and maintain the admin context.
+The order total remains scoped to the whole order and is shown once.
+Seller acknowledgement is a separate follow-up task.
+
 ## Change log
+
+- 20 December 2026: Added seller groups and a seller filter to the administrator order list for Step 5 task 01.
 
 - 5 October 2026: File created and step 1 written.
 - 5 October 2026: Step 1 built.

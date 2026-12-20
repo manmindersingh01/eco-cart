@@ -193,6 +193,30 @@ test('AO01 administrator filters, order snapshots and permissions', async ({
     await admin.keyboard.press('Enter')
     await expect(admin).not.toHaveURL(/cursor=/)
     await expect(admin.locator('h2 a[href^="/admin/orders/"]')).toHaveCount(1)
+    const sellerProgressRows = admin.getByRole('list', {
+      name: `Sellers for order ${order.orderNumber}`,
+    })
+    await expect(
+      sellerProgressRows.getByText('Dispatched', { exact: true }),
+    ).toBeVisible()
+    await sellerProgressRows
+      .getByRole('link', { name: /^Filter orders for / })
+      .press('Enter')
+    await expect(admin).toHaveURL(/sellerId=/)
+    await expect(
+      admin.getByRole('link', { name: 'Clear seller filter' }),
+    ).toBeVisible()
+    await expect(
+      admin.getByRole('link', {
+        name: `Order ${order.orderNumber}`,
+        exact: true,
+      }),
+    ).toBeVisible()
+    await admin.emulateMedia({ colorScheme: 'dark' })
+    await checkLayout(admin)
+    await admin.emulateMedia({ colorScheme: 'light' })
+    await admin.goBack()
+    await expect(admin).toHaveURL(/orderNumber=/)
     const filteredQuery = new URL(admin.url()).searchParams
     await admin
       .getByRole('link', { name: `Order ${order.orderNumber}`, exact: true })

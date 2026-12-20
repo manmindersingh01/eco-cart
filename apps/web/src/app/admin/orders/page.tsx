@@ -3,12 +3,14 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { Button, LinkButton } from '@/components/ui/button'
+import { EarningsRefresh } from '@/components/seller/earnings-refresh'
 import { Card, EmptyState, Notice, StatusBadge } from '@/components/ui/feedback'
 import { Field, Input, Select } from '@/components/ui/form-controls'
 import { PageHeader } from '@/components/ui/page-header'
 import { ContentLoading } from '@/components/ui/page-loading'
 import { getDatabase } from '@/lib/db'
 import { formatIndianDate, formatInr, formatStatusLabel } from '@/lib/format'
+import { PROGRESS } from '@/lib/order-display'
 import { requireAdminPageContext } from '@/lib/page-auth'
 import { orderFilters, ordersHref } from './filters'
 
@@ -23,7 +25,8 @@ export default function OrdersPage(props: PageProps<'/admin/orders'>) {
     <div className="grid gap-6">
       <PageHeader
         title="Orders"
-        description="Find an order and review its payment, parcels and history."
+        description="Monitor seller progress, payments and fulfilment across orders."
+        actions={<EarningsRefresh label="Refresh orders" />}
       />
       <Suspense fallback={<ContentLoading />}>
         <Orders {...props} />
@@ -41,6 +44,7 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
     page = await withContext(getDatabase(), context, (tx) =>
       listAdminOrders(tx, context, {
         status: filters.status,
+        sellerId: filters.sellerId,
         orderNumber: filters.orderNumber,
         needsRefund: filters.needsRefund === 'true',
         cursor: filters.cursor,
@@ -70,6 +74,9 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
               defaultValue={filters.orderNumber}
             />
           </Field>
+          {filters.sellerId ? (
+            <input type="hidden" name="sellerId" value={filters.sellerId} />
+          ) : null}
           <Field label="Status" htmlFor="status">
             <Select
               name="status"
@@ -104,6 +111,24 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
           </div>
         </form>
       </Card>
+      {filters.sellerId && !error ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm">
+            Seller filter:{' '}
+            {page?.items[0]?.sellers[0]?.name ?? 'Selected seller'}
+          </p>
+          <LinkButton
+            href={ordersHref({
+              ...filters,
+              sellerId: undefined,
+              cursor: undefined,
+            })}
+            variant="secondary"
+          >
+            Clear seller filter
+          </LinkButton>
+        </div>
+      ) : null}
       {error ? (
         <Notice tone="danger" title="This order list could not be opened">
           <p>{error.message}</p>
@@ -112,6 +137,7 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
               ...filters,
               cursor: undefined,
               status: undefined,
+              sellerId: undefined,
             })}
             variant="secondary"
             className="mt-3"
@@ -134,7 +160,7 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
           <ul className="grid gap-4">
             {page.items.map((order) => (
               <li key={order.id}>
-                <Card className="flex flex-wrap justify-between gap-4 break-words">
+                <Card className="grid gap-4 break-words sm:grid-cols-2">
                   <div className="min-w-0">
                     <h2 className="font-semibold">
                       <Link
@@ -151,7 +177,7 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
                   </div>
                   <div className="grid gap-1">
                     <p className="font-semibold">
-                      {formatInr(order.totalPaise)}
+                      Order total: {formatInr(order.totalPaise)}
                     </p>
                     <p className="text-sm">
                       {order.paymentMethod === 'cod'
@@ -171,6 +197,40 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
                       ) : null}
                     </div>
                   </div>
+                  <ul
+                    aria-label={`Sellers for order ${order.orderNumber}`}
+                    className="grid gap-2 border-t pt-3 sm:col-span-2"
+                  >
+                    {order.sellers.map((seller) => (
+                      <li
+                        key={seller.id}
+                        className="flex flex-wrap items-center gap-x-4 gap-y-2"
+                      >
+                        <Link
+                          className="font-medium text-brand-strong hover:underline"
+                          href={`/admin/sellers/${seller.id}`}
+                        >
+                          {seller.name ?? 'Seller unavailable'}
+                        </Link>
+                        <StatusBadge tone={PROGRESS[seller.progress].tone}>
+                          {PROGRESS[seller.progress].label}
+                        </StatusBadge>
+                        {!filters.sellerId ? (
+                          <Link
+                            className="text-sm text-brand-strong hover:underline"
+                            href={ordersHref({
+                              ...filters,
+                              sellerId: seller.id,
+                              cursor: undefined,
+                              orderNumber: undefined,
+                            })}
+                          >
+                            Filter orders for {seller.name ?? 'this seller'}
+                          </Link>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
                 </Card>
               </li>
             ))}

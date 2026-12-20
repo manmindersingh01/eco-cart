@@ -769,6 +769,37 @@ describe('cancellation', () => {
 })
 
 describe('the administrators’ list', () => {
+  test('separates seller progress in one order and filters supplier groups', async () => {
+    const { order } = await placed({ from: [pune, bengaluru] })
+    await dispatch(order.id, bengaluru)
+    const orderNumber = order.orderNumber
+    const read = (sellerId?: string) =>
+      as(admin, (tx) => listAdminOrders(tx, admin, { orderNumber, sellerId }))
+
+    const result = await read()
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]?.sellers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: pune.sellerId,
+          name: expect.any(String),
+          progress: 'confirmed',
+        }),
+        expect.objectContaining({
+          id: bengaluru.sellerId,
+          name: expect.any(String),
+          progress: 'dispatched',
+        }),
+      ]),
+    )
+    expect(result.items[0]?.sellers).toHaveLength(2)
+    expect((await read(pune.sellerId)).items[0]?.sellers).toEqual([
+      expect.objectContaining({ id: pune.sellerId, progress: 'confirmed' }),
+    ])
+    expect((await read(crypto.randomUUID())).items).toEqual([])
+    await expect(read('invalid')).rejects.toThrow(ValidationError)
+  })
+
   test('filters by status and finds one order by its number', async () => {
     const { order } = await placed()
     const byNumber = await as(admin, (tx) =>
