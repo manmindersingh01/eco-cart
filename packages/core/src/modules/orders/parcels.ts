@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { Transaction } from '../../db/client.ts'
 import {
   orderItems,
@@ -168,4 +168,27 @@ export async function buyerParcelsOf(
       tracking,
     }),
   )
+}
+
+/**
+ * The Shiprocket parcels of `orderIds` that wait for the courier: booked or
+ * being booked, not yet collected. Their lines are ready to ship.
+ */
+export async function parcelsAwaitingPickup(
+  tx: Transaction,
+  orderIds: readonly string[],
+): Promise<Set<string>> {
+  if (orderIds.length === 0) return new Set()
+  const rows = await tx
+    .select({ id: shipments.id })
+    .from(shipments)
+    .where(
+      and(
+        inArray(shipments.orderId, [...orderIds]),
+        eq(shipments.provider, 'shiprocket'),
+        inArray(shipments.status, ['booking', 'dispatched']),
+        isNull(shipments.pickedUpAt),
+      ),
+    )
+  return new Set(rows.map((row) => row.id))
 }

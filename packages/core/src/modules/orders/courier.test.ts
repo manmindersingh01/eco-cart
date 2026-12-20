@@ -310,7 +310,14 @@ describe('booking a pickup', () => {
     await bookCourier(jobDeps(), row.id)
     expect(fake.orders.size).toBe(created)
 
+    const buyerView = () =>
+      withContext(web, buyer, (tx) =>
+        getBuyerOrder(tx, buyer, photos, order.id),
+      )
+    expect((await buyerView()).progress).toBe('ready_to_ship')
+
     await report(row.trackingNumber!, 42)
+    expect((await buyerView()).progress).toBe('dispatched')
     const [shippedEmail] = await shippedEmails()
     expect(shippedEmail!.payload).toMatchObject({
       courierName: 'Delhivery Surface',

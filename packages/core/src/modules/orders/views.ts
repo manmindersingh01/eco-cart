@@ -39,7 +39,12 @@ import {
   type PaymentRow,
 } from '../payments/service.ts'
 import { getSellerNames } from '../sellers/service.ts'
-import { buyerParcelsOf, parcelsOf, shipmentViewOf } from './parcels.ts'
+import {
+  buyerParcelsOf,
+  parcelsAwaitingPickup,
+  parcelsOf,
+  shipmentViewOf,
+} from './parcels.ts'
 import type { OrderItemRow, OrderRow } from './service.ts'
 import {
   LINE_STATUSES,
@@ -75,10 +80,15 @@ const RECEIVED: readonly string[] = [
   'returned',
 ]
 
-/** How far the order has got, from its lines. */
+/**
+ * How far the order has got, from its lines. A line in a parcel among
+ * `awaitingPickup` is packed but not yet collected by the courier, so an
+ * order whose every sent line is like that is ready to ship.
+ */
 export function progressOf(
   status: string,
-  lines: readonly { status: string }[],
+  lines: readonly { status: string; shipmentId?: string | null }[],
+  awaitingPickup: ReadonlySet<string> = new Set(),
 ): OrderProgress {
   if (status === 'cancelled') return 'cancelled'
   if (status === 'pending_payment') return 'awaiting_payment'
@@ -86,6 +96,17 @@ export function progressOf(
   const sent = open.filter((line) => line.status !== 'confirmed')
   const received = open.filter((line) => RECEIVED.includes(line.status))
   if (open.length > 0 && received.length === open.length) return 'delivered'
+  if (
+    sent.length > 0 &&
+    sent.every(
+      (line) =>
+        line.status === 'dispatched' &&
+        line.shipmentId &&
+        awaitingPickup.has(line.shipmentId),
+    )
+  ) {
+    return 'ready_to_ship'
+  }
   if (open.length > 0 && sent.length === open.length) return 'dispatched'
   return sent.length > 0 ? 'partly_dispatched' : 'confirmed'
 }
@@ -266,6 +287,10 @@ export async function listBuyerOrders(
     ),
     (line) => line.orderId,
   )
+  const awaitingPickup = await parcelsAwaitingPickup(
+    tx,
+    shown.map((row) => row.order.id),
+  )
   return toPage(
     rows,
     limit,
@@ -277,7 +302,7 @@ export async function listBuyerOrders(
         orderNumber: order.orderNumber,
         placedAt: order.placedAt,
         status: asStatus(order.status),
-        progress: progressOf(order.status, own),
+        progress: progressOf(order.status, own, awaitingPickup),
         paymentMethod: asMethod(order.paymentMethod),
         totalPaise: order.totalPaise,
         itemCount: own.reduce((count, line) => count + line.quantity, 0),
@@ -316,7 +341,11 @@ export async function getBuyerOrder(
     orderNumber: order.orderNumber,
     placedAt: order.placedAt,
     status: asStatus(order.status),
-    progress: progressOf(order.status, lines),
+    progress: progressOf(
+      order.status,
+      lines,
+      await parcelsAwaitingPickup(tx, [order.id]),
+    ),
     paymentMethod: asMethod(order.paymentMethod),
     paymentState: paymentStateOf(order, payments),
     paidAt: order.paidAt,
@@ -596,7 +625,11 @@ export async function getAdminOrder(
     userId: order.userId,
     placedAt: order.placedAt,
     status: asStatus(order.status),
-    progress: progressOf(order.status, lines),
+    progress: progressOf(
+      order.status,
+      lines,
+      await parcelsAwaitingPickup(tx, [order.id]),
+    ),
     paymentMethod: asMethod(order.paymentMethod),
     paymentState: paymentStateOf(order, payments),
     needsRefund: needsRefundOf(order, payments),

@@ -102,11 +102,13 @@ export const oneOf = <T extends string>(
 /**
  * How far an order has got, worked out from its lines, for lists and badges:
  * for example `partly_dispatched` when one seller has sent their parcel and
- * another has not yet.
+ * another has not yet, and `ready_to_ship` while everything sent is packed
+ * and waiting for the courier to collect it.
  */
 export type OrderProgress =
   | 'awaiting_payment'
   | 'confirmed'
+  | 'ready_to_ship'
   | 'partly_dispatched'
   | 'dispatched'
   | 'delivered'

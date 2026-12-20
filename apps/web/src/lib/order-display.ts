@@ -10,6 +10,7 @@ type Tone = 'neutral' | 'success' | 'warning' | 'danger'
 export const PROGRESS: Record<OrderProgress, { label: string; tone: Tone }> = {
   awaiting_payment: { label: 'Waiting for payment', tone: 'warning' },
   confirmed: { label: 'Confirmed', tone: 'neutral' },
+  ready_to_ship: { label: 'Ready to ship', tone: 'neutral' },
   partly_dispatched: { label: 'Partly dispatched', tone: 'neutral' },
   dispatched: { label: 'Dispatched', tone: 'neutral' },
   delivered: { label: 'Delivered', tone: 'success' },
