@@ -5,6 +5,7 @@ import { Suspense } from 'react'
 import { AddressLines } from '@/components/buyer/address-form'
 import { LineThumbnail, optionsText } from '@/components/buyer/line-thumbnail'
 import { InvoiceDownload } from '@/components/seller/invoice-download'
+import { OrderAcknowledgement } from '@/components/seller/order-acknowledgement'
 import { OrderRefresh } from '@/components/seller/order-refresh'
 import { DispatchManager } from '@/components/seller/dispatch-manager'
 import { LinkButton } from '@/components/ui/button'
@@ -55,6 +56,15 @@ async function Order({ params }: PageProps<'/seller/orders/[id]'>) {
         title={`Order ${order.orderNumber}`}
         description={`Placed ${formatIndianDate(order.placedAt, { includeTime: true })}`}
         actions={<OrderRefresh />}
+      />
+      <OrderAcknowledgement
+        key={order.id}
+        orderId={order.id}
+        acknowledgedAt={order.acknowledgedAt?.toISOString() ?? null}
+        canAcknowledge={
+          order.status === 'confirmed' &&
+          order.lines.some((line) => line.status !== 'cancelled')
+        }
       />
       <DispatchManager
         orderId={order.id}

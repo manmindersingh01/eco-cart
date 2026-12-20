@@ -72,8 +72,8 @@ async function columns(): Promise<
 }
 
 describe('schema rules', () => {
-  test('the database has all 46 tables from the design', async () => {
-    expect(await publicTables()).toHaveLength(46)
+  test('the database has all 47 tables from the design', async () => {
+    expect(await publicTables()).toHaveLength(47)
   })
 
   test('every table with buyer or seller data has row-level security', async () => {
@@ -112,7 +112,7 @@ describe('schema rules', () => {
   test('neither database user can change append-only history', async () => {
     const allowed = await rows<{ table: string; role: string }>(`
       select t as table, r as role
-      from unnest(array['seller_ledger_entries', 'order_events', 'audit_logs', 'refunds']) as t,
+      from unnest(array['seller_ledger_entries', 'order_events', 'order_acknowledgements', 'audit_logs', 'refunds']) as t,
            unnest(array['ecokart_web', 'ecokart_worker']) as r
       where has_table_privilege(r, 'public.' || t, 'update')
          or has_table_privilege(r, 'public.' || t, 'delete')

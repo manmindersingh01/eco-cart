@@ -12,6 +12,7 @@ import {
 import type { Transaction } from '../../db/client.ts'
 import type { RequestContext } from '../../db/context.ts'
 import {
+  orderAcknowledgements,
   orderEvents,
   orderItems,
   orders,
@@ -45,6 +46,7 @@ import {
   parcelsOf,
   shipmentViewOf,
 } from './parcels.ts'
+import { orderAcknowledgementsFor } from './acknowledgement.ts'
 import type { OrderItemRow, OrderRow } from './service.ts'
 import {
   LINE_STATUSES,
@@ -521,6 +523,10 @@ export async function getSellerOrder(
   const [view] = await sellerOrderViews(tx, context.sellerId, photos, [order])
   return {
     ...view!,
+    acknowledgedAt:
+      (await orderAcknowledgementsFor(tx, [order.id])).find(
+        (row) => row.sellerId === context.sellerId,
+      )?.createdAt ?? null,
     parcels: await parcelsOf(tx, order.id, { sellerId: context.sellerId }),
     packageSizes: Object.fromEntries(
       await getPackageSizes(
@@ -547,6 +553,7 @@ export async function listAdminOrders(
     needsRefund?: boolean
     orderNumber?: string
     sellerId?: string
+    acknowledgement?: string
   } = {},
 ): Promise<Page<AdminOrderSummary>> {
   assertAdmin(context)
@@ -556,6 +563,25 @@ export async function listAdminOrders(
     ])
   }
   const sellerId = options.sellerId || undefined
+  const acknowledgement = options.acknowledgement || undefined
+  if (
+    acknowledgement &&
+    !oneOf(['awaiting', 'acknowledged'], acknowledgement)
+  ) {
+    throw new ValidationError('Choose a valid acknowledgement filter')
+  }
+  const hasAcknowledgement = sql`exists (
+    select 1 from ${orderAcknowledgements} where
+      ${orderAcknowledgements.orderId} = ${qualified(orderItems.orderId)}
+      and ${orderAcknowledgements.sellerId} = ${qualified(orderItems.sellerId)}
+  )`
+  const matchingLines = and(
+    sellerId ? eq(orderItems.sellerId, sellerId) : undefined,
+    acknowledgement === 'acknowledged' ? hasAcknowledgement : undefined,
+    acknowledgement === 'awaiting'
+      ? sql`${orderItems.status} <> 'cancelled' and not ${hasAcknowledgement}`
+      : undefined,
+  )
   if (sellerId && !isUuid(sellerId)) {
     throw new ValidationError('Choose a valid seller')
   }
@@ -576,8 +602,11 @@ export async function listAdminOrders(
       and(
         options.status ? eq(orders.status, options.status) : undefined,
         options.needsRefund ? owesRefund : undefined,
-        sellerId
-          ? sql`exists (select 1 from ${orderItems} where ${orderItems.orderId} = ${qualified(orders.id)} and ${orderItems.sellerId} = ${sellerId})`
+        acknowledgement === 'awaiting'
+          ? eq(orders.status, 'confirmed')
+          : undefined,
+        matchingLines
+          ? sql`exists (select 1 from ${orderItems} where ${orderItems.orderId} = ${qualified(orders.id)} and ${matchingLines})`
           : undefined,
         options.orderNumber
           ? eq(orders.orderNumber, options.orderNumber.trim().toUpperCase())
@@ -613,6 +642,12 @@ export async function listAdminOrders(
     sellerLines.map((line) => line.sellerId),
   )
   const awaitingPickup = await parcelsAwaitingPickup(tx, visibleIds)
+  const acknowledgements = new Map(
+    (await orderAcknowledgementsFor(tx, visibleIds)).map((row) => [
+      row.orderId + ':' + row.sellerId,
+      row.createdAt,
+    ]),
+  )
   return toPage(
     rows,
     limit,
@@ -634,10 +669,18 @@ export async function listAdminOrders(
         ([id, lines]) => ({
           id,
           name: sellerNames.get(id) ?? null,
+          acknowledgedAt: acknowledgements.get(row.order.id + ':' + id) ?? null,
           progress: lines.every((line) => line.status === 'cancelled')
             ? ('cancelled' as const)
             : progressOf(row.order.status, lines, awaitingPickup),
         }),
+      ).filter(
+        (seller) =>
+          acknowledgement === undefined ||
+          (acknowledgement === 'acknowledged'
+            ? seller.acknowledgedAt !== null
+            : seller.acknowledgedAt === null &&
+              seller.progress !== 'cancelled'),
       ),
     }),
     (row) =>

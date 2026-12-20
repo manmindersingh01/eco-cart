@@ -45,6 +45,7 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
       listAdminOrders(tx, context, {
         status: filters.status,
         sellerId: filters.sellerId,
+        acknowledgement: filters.acknowledgement,
         orderNumber: filters.orderNumber,
         needsRefund: filters.needsRefund === 'true',
         cursor: filters.cursor,
@@ -61,7 +62,7 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
         <form
           key={ordersHref(filters)}
           action="/admin/orders"
-          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5"
         >
           <Field
             label="Order number"
@@ -103,6 +104,17 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
               <option value="true">Needs refund</option>
             </Select>
           </Field>
+          <Field label="Acknowledgement" htmlFor="acknowledgement">
+            <Select
+              name="acknowledgement"
+              id="acknowledgement"
+              defaultValue={filters.acknowledgement ?? ''}
+            >
+              <option value="">All responses</option>
+              <option value="awaiting">Awaiting acknowledgement</option>
+              <option value="acknowledged">Acknowledged</option>
+            </Select>
+          </Field>
           <div className="flex flex-wrap items-start gap-2 sm:pt-6">
             <Button type="submit">Apply filters</Button>
             <LinkButton href="/admin/orders" variant="secondary">
@@ -137,6 +149,7 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
               ...filters,
               cursor: undefined,
               status: undefined,
+              acknowledgement: undefined,
               sellerId: undefined,
             })}
             variant="secondary"
@@ -215,6 +228,19 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
                         <StatusBadge tone={PROGRESS[seller.progress].tone}>
                           {PROGRESS[seller.progress].label}
                         </StatusBadge>
+                        {seller.acknowledgedAt ? (
+                          <span className="text-sm text-muted">
+                            Acknowledged{' '}
+                            {formatIndianDate(seller.acknowledgedAt, {
+                              includeTime: true,
+                            })}
+                          </span>
+                        ) : order.status === 'confirmed' &&
+                          seller.progress !== 'cancelled' ? (
+                          <StatusBadge tone="warning">
+                            Awaiting acknowledgement
+                          </StatusBadge>
+                        ) : null}
                         {!filters.sellerId ? (
                           <Link
                             className="text-sm text-brand-strong hover:underline"

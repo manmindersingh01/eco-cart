@@ -1,3 +1,4 @@
+import { acknowledgeSellerOrder } from './acknowledgement.ts'
 import { randomUUID } from 'node:crypto'
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
@@ -768,6 +769,61 @@ describe('cancellation', () => {
   })
 })
 
+describe('seller acknowledgement', () => {
+  test('records and filters each seller once, even when a request is repeated', async () => {
+    const { order } = await placed({ from: [pune, bengaluru] })
+    const acknowledge = (actor: RequestContext, id = order.id) =>
+      as(actor, (tx) => acknowledgeSellerOrder(tx, actor, id))
+
+    const [first, repeat] = await Promise.all([
+      acknowledge(pune),
+      acknowledge(pune),
+    ])
+    expect(first).toEqual(repeat)
+    const onlyPune = await placed()
+    await expect(acknowledge(bengaluru, onlyPune.order.id)).rejects.toThrow(
+      NotFoundError,
+    )
+    await expect(acknowledge(admin)).rejects.toThrow(ForbiddenError)
+    const unpaid = await placed({
+      from: [bengaluru],
+      paymentMethod: 'razorpay',
+    })
+    await expect(acknowledge(bengaluru, unpaid.order.id)).rejects.toThrow(
+      ConflictError,
+    )
+
+    const get = (acknowledgement: string, sellerId?: string) =>
+      as(admin, (tx) =>
+        listAdminOrders(tx, admin, {
+          orderNumber: order.orderNumber,
+          acknowledgement,
+          sellerId,
+        }),
+      )
+    expect((await get('acknowledged')).items[0]?.sellers).toEqual([
+      expect.objectContaining({ id: pune.sellerId, acknowledgedAt: first }),
+    ])
+    expect((await get('awaiting')).items[0]?.sellers).toEqual([
+      expect.objectContaining({ id: bengaluru.sellerId, acknowledgedAt: null }),
+    ])
+    expect((await get('awaiting', pune.sellerId)).items).toEqual([])
+    const other = await as(bengaluru, (tx) =>
+      getSellerOrder(tx, bengaluru, photos, order.id),
+    )
+    expect(other.acknowledgedAt).toBeNull()
+    await acknowledge(bengaluru)
+    expect((await get('awaiting')).items).toEqual([])
+    const detail = await as(admin, (tx) =>
+      getAdminOrder(tx, admin, photos, order.id),
+    )
+    expect(
+      detail.events.filter(
+        (event) => event.eventType === 'seller_acknowledged',
+      ),
+    ).toHaveLength(2)
+  })
+})
 describe('the administrators’ list', () => {
   test('separates seller progress in one order and filters supplier groups', async () => {
     const { order } = await placed({ from: [pune, bengaluru] })

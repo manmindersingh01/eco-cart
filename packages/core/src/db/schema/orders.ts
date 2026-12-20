@@ -9,6 +9,7 @@ import {
   jsonb,
   pgPolicy,
   pgTable,
+  primaryKey,
   text,
   unique,
   uniqueIndex,
@@ -409,6 +410,36 @@ export const orderEvents = pgTable(
     webInsert(
       sql`${fullAccess} or exists (select 1 from orders o where o.id = order_events.order_id)`,
     ),
+    workerPolicy(),
+  ],
+).enableRLS()
+
+const ownsAcknowledgement = sql`seller_id = ${currentSellerId}`
+
+export const orderAcknowledgements = pgTable(
+  'order_acknowledgements',
+  {
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id),
+    sellerId: uuid('seller_id')
+      .notNull()
+      .references(() => sellers.id),
+    actorUserId: uuid('actor_user_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orderId, t.sellerId] }),
+    webSelect(sql`${fullAccess} or (${ownsAcknowledgement})`),
+    webInsert(sql`${ownsAcknowledgement} and actor_user_id = ${currentUserId}
+      and exists (
+        select 1 from order_items oi join orders o on o.id = oi.order_id
+        where oi.order_id = order_acknowledgements.order_id
+          and oi.seller_id = order_acknowledgements.seller_id
+          and oi.status <> 'cancelled' and o.status = 'confirmed'
+      )`),
     workerPolicy(),
   ],
 ).enableRLS()

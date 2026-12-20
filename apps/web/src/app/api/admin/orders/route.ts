@@ -16,6 +16,7 @@ export const GET = handleErrors(async (request: Request) => {
       ...pageQuery(request),
       status: query.get('status') ?? undefined,
       sellerId: query.get('sellerId') ?? undefined,
+      acknowledgement: query.get('acknowledgement') ?? undefined,
       needsRefund: query.get('needsRefund') === 'true',
       orderNumber: query.get('orderNumber') ?? undefined,
     }),

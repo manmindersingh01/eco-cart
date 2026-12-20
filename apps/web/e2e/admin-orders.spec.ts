@@ -217,6 +217,24 @@ test('AO01 administrator filters, order snapshots and permissions', async ({
     await admin.emulateMedia({ colorScheme: 'light' })
     await admin.goBack()
     await expect(admin).toHaveURL(/orderNumber=/)
+    await admin.getByLabel('Acknowledgement').selectOption('awaiting')
+    await admin.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(
+      admin
+        .getByRole('list', { name: `Sellers for order ${order.orderNumber}` })
+        .getByText('Awaiting acknowledgement', { exact: true }),
+    ).toBeVisible()
+    const receipt = await seller.request.post(
+      `/api/seller/orders/${order.id}/acknowledgement`,
+    )
+    expect(receipt.ok()).toBe(true)
+    await admin.getByLabel('Acknowledgement').selectOption('acknowledged')
+    await admin.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(
+      admin
+        .getByRole('list', { name: `Sellers for order ${order.orderNumber}` })
+        .getByText(/^Acknowledged /),
+    ).toBeVisible()
     const filteredQuery = new URL(admin.url()).searchParams
     await admin
       .getByRole('link', { name: `Order ${order.orderNumber}`, exact: true })

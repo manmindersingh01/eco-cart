@@ -283,6 +283,7 @@ export interface SellerOrderView {
    * One unit of each line's variant as packed, from the listing, by variant
    * id, so a courier booking starts filled in; missing when not entered.
    */
+  acknowledgedAt: Date | null
   packageSizes: Record<string, PackageSize>
   invoices: InvoiceSummary[]
 }
@@ -290,12 +291,17 @@ export interface SellerOrderView {
 /** One row of the seller's order queue. */
 export type SellerOrderSummary = Omit<
   SellerOrderView,
-  'invoices' | 'parcels' | 'packageSizes'
+  'invoices' | 'parcels' | 'packageSizes' | 'acknowledgedAt'
 >
 
 /** One row of the administrators' order list. */
 export interface AdminOrderSummary {
-  sellers: { id: string; name: string | null; progress: OrderProgress }[]
+  sellers: {
+    id: string
+    name: string | null
+    progress: OrderProgress
+    acknowledgedAt: Date | null
+  }[]
   id: string
   orderNumber: string
   placedAt: Date

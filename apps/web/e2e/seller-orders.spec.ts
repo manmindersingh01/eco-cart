@@ -134,6 +134,15 @@ test('SO01 seller orders, isolation, cursors and invoice errors', async ({
     await seller.goBack()
     await expect(seller).toHaveURL(cursorUrl)
     await seller.goto(`/seller/orders/${order.id}`)
+    const acknowledge = seller.getByRole('button', {
+      name: 'Acknowledge order',
+      exact: true,
+    })
+    await expect(acknowledge).toBeEnabled()
+    await acknowledge.press('Enter')
+    await expect(seller.getByText(/^Acknowledged on /)).toBeVisible()
+    await seller.reload()
+    await expect(seller.getByText(/^Acknowledged on /)).toBeVisible()
     await expect(
       seller.getByRole('heading', { name: data.firstTitle, exact: true }),
     ).toBeVisible()
@@ -212,6 +221,9 @@ test('SO01 seller orders, isolation, cursors and invoice errors', async ({
     await download.click()
     expect(await (await downloaded).failure()).toBeNull()
     await other.goto(`/seller/orders/${order.id}`)
+    await expect(
+      other.getByRole('button', { name: 'Acknowledge order', exact: true }),
+    ).toBeVisible()
     await expect(
       other.getByRole('heading', { name: data.secondTitle, exact: true }),
     ).toBeVisible()

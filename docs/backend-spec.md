@@ -1679,9 +1679,15 @@ Add a seller UUID filter against order lines and batch-read the seller groups fo
 Each group shows progress from its own lines and the existing Shiprocket pickup classification.
 Use the existing order line order-ID index for these bounded reads and maintain the admin context.
 The order total remains scoped to the whole order and is shown once.
-Seller acknowledgement is a separate follow-up task.
+Seller acknowledgement records the first explicit response for each order and seller pair, including the seller account and time.
+The seller service checks its own lines and requires a confirmed order with at least one non-cancelled line. The insert policy checks eligibility again.
+The unique order/seller pair and the order event are recorded in the same transaction.
+Cancelled and completed orders retain existing responses. They are excluded from the awaiting acknowledgement queue.
+The admin list can filter by acknowledgement and seller on the same seller group.
 
 ## Change log
+
+- 20 December 2026: Added the seller acknowledgement plan for Step 5 task 03.
 
 - 20 December 2026: Added seller groups and a seller filter to the administrator order list for Step 5 task 01.
 

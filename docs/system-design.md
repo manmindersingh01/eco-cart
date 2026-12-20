@@ -1137,6 +1137,11 @@ Its payment row is marked captured when the last parcel is delivered and the ord
 
 ### 6.4 Dispatch, delivery, and cancellation
 
+A seller can explicitly acknowledge their part of a confirmed order with at least one non-cancelled line.
+An append-only order acknowledgement stores the order, seller, acting user and time, once per order and seller.
+The same transaction records an order event linked to one of the seller's lines.
+Administrators see who acknowledged and who is still waiting on active orders. Existing acknowledgements stay visible after fulfilment or cancellation.
+
 A seller sees their order lines grouped by order, picks the lines travelling in one parcel, and sends it one of two ways.
 
 With Shiprocket (decided 19 December 2026), EcoKart books the courier:

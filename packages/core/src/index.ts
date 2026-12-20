@@ -652,3 +652,4 @@ export {
   type ReturnStatus,
   type ReturnView,
 } from './modules/returns/types.ts'
+export { acknowledgeSellerOrder } from './modules/orders/acknowledgement.ts'
