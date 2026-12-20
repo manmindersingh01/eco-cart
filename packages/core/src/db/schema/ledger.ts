@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
+  bigint,
   bigserial,
   char,
   check,
@@ -164,16 +165,28 @@ export const payoutBatchItems = pgTable(
       .references(() => sellers.id),
     amountPaise: paise('amount_paise').notNull(),
     releasedAt: timestamptz('released_at'),
+    payoutEntryId: bigint('payout_entry_id', { mode: 'number' })
+      .unique()
+      .references(() => sellerLedgerEntries.id),
+    releaseReason: text('release_reason'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     check('payout_batch_items_amount', sql`amount_paise > 0`),
+    check(
+      'payout_batch_items_resolution',
+      sql`
+      (released_at is null and payout_entry_id is null and release_reason is null)
+      or (released_at is not null and (payout_entry_id is null) <> (release_reason is null))
+    `,
+    ),
     uniqueIndex('payout_batch_items_run_seller_idx').on(t.runId, t.sellerId),
     uniqueIndex('payout_batch_items_open_seller_idx')
       .on(t.sellerId)
       .where(sql`released_at is null`),
     webSelect(payoutAdmin),
+    webUpdate(payoutAdmin),
     workerPolicy(),
   ],
 ).enableRLS()

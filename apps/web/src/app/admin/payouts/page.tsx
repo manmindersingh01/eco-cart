@@ -124,11 +124,19 @@ async function ScheduledPayouts({ searchParams }: PageProps<'/admin/payouts'>) {
                   </StatusBadge>
                 </div>
                 {run.status === 'prepared' ? (
-                  <p className="text-sm text-muted">
-                    {run.sellerCount
-                      ? `${run.sellerCount} ${run.sellerCount === 1 ? 'seller' : 'sellers'} in this batch`
-                      : 'No eligible balances'}
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm text-muted">
+                      {run.sellerCount
+                        ? `${run.sellerCount} ${run.sellerCount === 1 ? 'seller' : 'sellers'} in this batch`
+                        : 'No eligible balances'}
+                    </p>
+                    <LinkButton
+                      href={`/admin/payouts/runs/${run.id}`}
+                      variant="secondary"
+                    >
+                      View batch
+                    </LinkButton>
+                  </div>
                 ) : null}
                 {run.status === 'pending' &&
                 run.nextAttemptAt &&

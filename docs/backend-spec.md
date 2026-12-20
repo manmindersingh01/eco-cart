@@ -1694,6 +1694,11 @@ The admin list can filter by acknowledgement and seller on the same seller group
 
 ## Change log
 
+- Step 5 task 06 adds a paginated admin batch detail and routes for recording a confirmed bank transfer or releasing an unpaid reservation.
+  The recording service shares the ledger writer with manual payouts and checks the reserved amount, current eligible funds, and reviewed bank details under transaction locks.
+  Each recorded reservation links to one ledger payout, and a repeat with the same amount and reference returns the existing receipt.
+  Releases and transfers are audited and seller-collected cash on delivery is excluded from scheduled eligibility.
+
 - Step 5 task 05 adds the durable payout schedule, batch preparation worker, and next-run display described in design section 5.9.
   A minute job uses a locked schedule row and a unique cutoff per run to catch up after downtime.
   Preparation writes reservations in one transaction, holds unsettled order amounts, and records automatic and administrator retries against the same run.

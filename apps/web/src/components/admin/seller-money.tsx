@@ -1,4 +1,5 @@
 import {
+  findOpenPayoutReservation,
   getSellerBankAccount,
   getSellerLedger,
   ValidationError,
@@ -34,8 +35,13 @@ export async function SellerMoney({
     ...(balanceCursor ? { balanceCursor } : {}),
     ...(statementCursor ? { statementCursor } : {}),
   }
-  const bank = await withContext(getDatabase(), context, (tx) =>
-    getSellerBankAccount(tx, context, sellerId),
+  const { bank, reservation } = await withContext(
+    getDatabase(),
+    context,
+    async (tx) => ({
+      bank: await getSellerBankAccount(tx, context, sellerId),
+      reservation: await findOpenPayoutReservation(tx, context, sellerId),
+    }),
   )
   let ledger
   try {
@@ -133,13 +139,26 @@ export async function SellerMoney({
         />
       </Card>
       <div className="grid min-w-0 gap-5 lg:grid-cols-2">
-        <LedgerEntryForm
-          key={`${sellerId}-payout`}
-          sellerId={sellerId}
-          kind="payout"
-          bank={bank}
-          balancePaise={ledger.balancePaise}
-        />
+        {reservation ? (
+          <Notice title="This seller has a payout reservation">
+            <p>Review and record the transfer in its batch.</p>
+            <LinkButton
+              variant="secondary"
+              className="mt-3"
+              href={`/admin/payouts/runs/${reservation.runId}`}
+            >
+              Open payout batch
+            </LinkButton>
+          </Notice>
+        ) : (
+          <LedgerEntryForm
+            key={`${sellerId}-payout`}
+            sellerId={sellerId}
+            kind="payout"
+            bank={bank}
+            balancePaise={ledger.balancePaise}
+          />
+        )}
         <LedgerEntryForm
           key={`${sellerId}-adjustment`}
           sellerId={sellerId}

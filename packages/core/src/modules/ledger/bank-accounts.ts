@@ -1,10 +1,11 @@
-import { eq } from 'drizzle-orm'
+import { eq, getTableColumns } from 'drizzle-orm'
 import type { Transaction } from '../../db/client.ts'
 import type { RequestContext } from '../../db/context.ts'
 import { sellerBankAccounts } from '../../db/schema/index.ts'
 import { ConflictError } from '../../errors.ts'
 import { openSecret, sealSecret } from '../../lib/encryption.ts'
 import { uniqueViolation } from '../../lib/postgres.ts'
+import { exactTime } from '../../lib/pagination.ts'
 import { parseInput } from '../../lib/validation.ts'
 import { recordAuditEntry } from '../audit/service.ts'
 import {
@@ -53,9 +54,12 @@ export async function findBankAccount(
   tx: Transaction,
   sellerId: string,
   { lock = false } = {},
-): Promise<BankAccountRow | null> {
+): Promise<(BankAccountRow & { version: string }) | null> {
   const query = tx
-    .select()
+    .select({
+      ...getTableColumns(sellerBankAccounts),
+      version: exactTime(sellerBankAccounts.updatedAt),
+    })
     .from(sellerBankAccounts)
     .where(eq(sellerBankAccounts.sellerId, sellerId))
   const [row] = await (lock ? query.for('update') : query)

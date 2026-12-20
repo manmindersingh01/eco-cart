@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { createDatabase } from '../../db/client.ts'
 import { withContext } from '../../db/context.ts'
@@ -25,14 +25,20 @@ import {
   createTestSeller,
   createTestUser,
 } from '../../testing/fixtures.ts'
-import { setSellerBankAccount } from './bank-accounts.ts'
+import { findBankAccount, setSellerBankAccount } from './bank-accounts.ts'
 import {
   duePayoutRuns,
+  getPayoutBatch,
   getPayoutSchedule,
   preparePayoutRun,
   retryPayoutRun,
 } from './payout-batches.ts'
 import { setPayoutCadence } from './payout-schedule.ts'
+import {
+  recordAdjustment,
+  recordPayout,
+  resolvePayoutBatchItem,
+} from './payouts.ts'
 
 const ownerPool = createPool(
   requireEnv('MIGRATION_DATABASE_URL'),
@@ -104,7 +110,7 @@ async function sale(
   sellerId: string,
   buyerId: string,
   deliveredAt: Date,
-  { paid = true, hold = false } = {},
+  { paid = true, hold = false, manualCod = false } = {},
 ) {
   const category = await createTestCategory(owner)
   const { product, variant } = await createTestProduct(owner, {
@@ -132,24 +138,25 @@ async function sale(
     .returning()
   await owner
     .update(orders)
-    .set({ paidAt: paid ? old : null })
+    .set({
+      paidAt: paid ? old : null,
+      paymentMethod: manualCod ? 'cod' : 'razorpay',
+    })
     .where(eq(orders.id, order.id))
   await owner
     .update(orderItems)
     .set({ shipmentId: parcel!.id, status: 'delivered' })
     .where(eq(orderItems.id, line!.id))
   if (hold)
-    await owner
-      .insert(returnRequests)
-      .values({
-        orderId: order.id,
-        orderItemId: line!.id,
-        sellerId,
-        userId: buyerId,
-        quantity: 1,
-        reasonCode: 'damaged',
-        status: 'approved',
-      })
+    await owner.insert(returnRequests).values({
+      orderId: order.id,
+      orderItemId: line!.id,
+      sellerId,
+      userId: buyerId,
+      quantity: 1,
+      reasonCode: 'damaged',
+      status: 'approved',
+    })
   const common = {
     orderId: order.id,
     orderItemId: line!.id,
@@ -161,6 +168,7 @@ async function sale(
     { ...common, entryType: 'sale', amountPaise: 50_000 },
     { ...common, entryType: 'commission', amountPaise: -5_000 },
   ])
+  return { order, line: line! }
 }
 
 test('catches up once and reserves only the eligible balance across repeat and concurrent attempts', async () => {
@@ -170,6 +178,7 @@ test('catches up once and reserves only the eligible balance across repeat and c
   await sale(sellerId, buyer.id, old, { hold: true })
   await sale(sellerId, buyer.id, cutoff)
   await sale(sellerId, buyer.id, old, { paid: false })
+  await sale(sellerId, buyer.id, old, { manualCod: true })
   const negativeSeller = await sellerWithBank()
   const { seller: noBank } = await createTestSeller(owner)
   await addTestLedgerEntries(owner, sellerId, [
@@ -303,4 +312,169 @@ test('records one automatic retry, keeps a failed run, and retries the same run 
       .from(payoutBatchItems)
       .where(eq(payoutBatchItems.runId, run!.id)),
   ).toEqual([expect.objectContaining({ sellerId, amountPaise: 2_000 })])
+})
+
+test('rechecks holds, debits and bank changes, then reconciles a smaller transfer exactly once', async () => {
+  const sellerId = await sellerWithBank()
+  const buyer = await createTestUser(owner, 'buyer')
+  await sale(sellerId, buyer.id, old)
+  const held = await sale(sellerId, buyer.id, old)
+  const runAt = new Date('2002-01-01T03:30:00Z')
+  const laterAt = new Date('2002-01-02T03:30:00Z')
+  async function prepare(cutoffAt: Date) {
+    const [run] = await owner
+      .insert(payoutRuns)
+      .values({ cutoffAt, nextAttemptAt: cutoffAt })
+      .returning()
+    await worker.transaction((tx) => preparePayoutRun(tx, run!.id, cutoffAt))
+    const batch = await withContext(web, admin, (tx) =>
+      getPayoutBatch(tx, admin, run!.id),
+    )
+    return {
+      runId: run!.id,
+      item: batch.items.find((row) => row.sellerId === sellerId)!,
+    }
+  }
+  const { runId, item } = await prepare(runAt)
+  expect(item.availablePaise).toBe(90_000)
+  const payload = {
+    action: 'record',
+    confirmed: true,
+    amountPaise: 90_000,
+    reference: 'TEST-PAID-01',
+    bankVersion: item.bankVersion,
+  }
+  const record = (input = payload) =>
+    withContext(web, admin, (tx) =>
+      resolvePayoutBatchItem(tx, admin, runId, item.id, input),
+    )
+  const buyerContext = { role: 'buyer', userId: buyer.id } as const
+  await expect(
+    withContext(web, buyerContext, (tx) =>
+      resolvePayoutBatchItem(tx, buyerContext, runId, item.id, payload),
+    ),
+  ).rejects.toThrow('Only administrators')
+  await expect(
+    withContext(web, admin, (tx) =>
+      recordPayout(tx, admin, sellerId, {
+        amountPaise: 100,
+        reference: payload.reference,
+      }),
+    ),
+  ).rejects.toThrow('payout reservation')
+  await expect(record({ ...payload, confirmed: false })).rejects.toThrow(
+    'Check the payout details',
+  )
+
+  await owner
+    .insert(returnRequests)
+    .values({
+      orderId: held.order.id,
+      orderItemId: held.line.id,
+      sellerId,
+      userId: buyer.id,
+      quantity: 1,
+      reasonCode: 'damaged',
+      status: 'approved',
+    })
+  await withContext(web, admin, (tx) =>
+    recordAdjustment(tx, admin, sellerId, {
+      amountPaise: -1_000,
+      reason: 'Correction after preparation',
+    }),
+  )
+  await expect(record()).rejects.toThrow('amount available')
+  await withContext(web, admin, (tx) =>
+    setSellerBankAccount(tx, key, admin, sellerId, {
+      accountHolder: 'New details',
+      accountNumber: '51200123456789',
+      ifsc: 'HDFC0001234',
+    }),
+  )
+  await expect(record({ ...payload, amountPaise: 40_000 })).rejects.toThrow(
+    'Bank details have changed',
+  )
+  const bank = await withContext(web, admin, (tx) =>
+    findBankAccount(tx, sellerId),
+  )
+  const current = {
+    ...payload,
+    amountPaise: 40_000,
+    bankVersion: bank!.version,
+  }
+  const [first, second] = await Promise.all([
+    record(current),
+    record({ ...current, reference: current.reference.toLowerCase() }),
+  ])
+  expect(first).toEqual(second)
+  expect(first).toMatchObject({
+    status: 'recorded',
+    entry: { amountPaise: -40_000, reference: current.reference },
+  })
+  await expect(record({ ...current, reference: 'DIFFERENT' })).rejects.toThrow(
+    'already been closed',
+  )
+  const ledger = await owner
+    .select()
+    .from(sellerLedgerEntries)
+    .where(
+      and(
+        eq(sellerLedgerEntries.sellerId, sellerId),
+        eq(sellerLedgerEntries.entryType, 'payout'),
+      ),
+    )
+  expect(ledger).toHaveLength(1)
+  const audit = await owner
+    .select()
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.entityId, sellerId),
+        eq(auditLogs.action, 'seller.payout.record'),
+      ),
+    )
+  expect(audit).toEqual([
+    expect.objectContaining({
+      after: expect.objectContaining({
+        payoutRunId: runId,
+        payoutBatchItemId: item.id,
+      }),
+    }),
+  ])
+
+  const next = await prepare(laterAt)
+  expect(next.item.availablePaise).toBe(4_000)
+  await expect(
+    withContext(web, admin, (tx) =>
+      resolvePayoutBatchItem(tx, admin, next.runId, next.item.id, {
+        ...current,
+        amountPaise: 4_000,
+      }),
+    ),
+  ).rejects.toThrow('already recorded for this seller')
+  const released = await withContext(web, admin, (tx) =>
+    resolvePayoutBatchItem(tx, admin, next.runId, next.item.id, {
+      action: 'release',
+      reason: 'No transfer made',
+    }),
+  )
+  expect(released).toEqual({ status: 'released' })
+  expect(
+    await owner
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.entityId, next.item.id)),
+  ).toEqual([expect.objectContaining({ action: 'payout.reservation.release' })])
+  const afterRelease = await prepare(new Date('2002-01-03T03:30:00Z'))
+  expect(afterRelease.item.availablePaise).toBe(4_000)
+  const payments = await owner
+    .select()
+    .from(sellerLedgerEntries)
+    .where(
+      and(
+        eq(sellerLedgerEntries.sellerId, sellerId),
+        eq(sellerLedgerEntries.entryType, 'payout'),
+      ),
+    )
+  expect(payments).toHaveLength(1)
 })

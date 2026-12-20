@@ -893,7 +893,14 @@ Positive adjustments posted by the cutoff can be included.
 A failed preparation retries after five minutes, then stays failed if the retry also fails.
 An administrator can queue the same failed run again.
 Preparation writes neither transfers nor ledger entries.
-Execution in the next task rechecks each reservation before recording the confirmed external transfer.
+In the batch detail, operations can see each seller's prepared amount, current eligible amount and masked bank details.
+Seller-collected cash on delivery stays out of scheduled batches because the seller already received the cash.
+Operations pays externally and records the actual amount and bank reference after the transfer is complete.
+The service rechecks current holds, balance and bank details against the original cutoff.
+The confirmed transfer writes one append-only ledger entry and closes the reservation in the same transaction.
+For a smaller transfer, the remaining eligible balance can enter a later batch.
+Operations can release an unpaid reservation with a reason, which lets the next run reconsider it without recording a transfer.
+While a reservation is open, the existing seller payout form directs the administrator to the batch to avoid recording the same balance twice.
 TCS on sellers' sales (GST section 52) is not collected yet; when the client decides it, it becomes an entry type of its own, which balances and statements show with no other change.
 
 ### 5.10 Reviews

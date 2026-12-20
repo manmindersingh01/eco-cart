@@ -36,6 +36,7 @@ import {
   createTestReturnRequest,
   createTestOrderWithLines,
   createTestProduct,
+  createTestSeller,
   createTestUser,
   createTestCoupon,
   startTestWorker,
@@ -55,6 +56,8 @@ import {
   productEmbeddings,
   aiRequests,
   searchQueries,
+  payoutBatchItems,
+  payoutRuns,
 } from '../../../../packages/core/src/db/schema/index.ts'
 
 export const browserProjects = [
@@ -82,6 +85,10 @@ export interface BrowserFixtures {
   adminMoney: Record<
     string,
     { sellerId: string; sellerEmail: string; ledgerSellerId: string }
+  >
+  payoutBatches: Record<
+    string,
+    { runId: string; sellerId: string; itemId: string }
   >
   orderProducts: Record<
     string,
@@ -135,6 +142,7 @@ export async function prepareFixtures(
   const directory = createAccountDirectory(auth)
   const accounts: BrowserFixtures['accounts'] = {}
   const adminMoney: BrowserFixtures['adminMoney'] = {}
+  const payoutBatches: BrowserFixtures['payoutBatches'] = {}
   const orderProducts: BrowserFixtures['orderProducts'] = {}
   const reviewProducts: BrowserFixtures['reviewProducts'] = {}
   const couponExamples: BrowserFixtures['couponExamples'] = {}
@@ -157,6 +165,46 @@ export async function prepareFixtures(
       const admin = await directory.findByEmail(adminEmail)
       if (!admin) throw new Error('Administrator fixture was not created')
       const context: RequestContext = { role: 'admin', userId: admin.id }
+      const payoutSeller = (await createTestSeller(fixtureDb)).seller
+      await withContext(db, context, (tx) =>
+        setSellerBankAccount(
+          tx,
+          loadLedgerConfig(env).encryptionKey,
+          context,
+          payoutSeller.id,
+          {
+            accountHolder: payoutSeller.legalName,
+            accountNumber: '50100123456789',
+            ifsc: 'HDFC0001234',
+          },
+        ),
+      )
+      const cutoffAt = new Date(Date.UTC(2003, 0, index + 1, 3, 30))
+      await addTestLedgerEntries(fixtureDb, payoutSeller.id, [
+        { entryType: 'adjustment', amountPaise: 25_000, createdAt: cutoffAt },
+      ])
+      const [payoutRun] = await fixtureDb
+        .insert(payoutRuns)
+        .values({
+          cutoffAt,
+          preparedAt: cutoffAt,
+          attempts: 1,
+          status: 'prepared',
+        })
+        .returning()
+      const [payoutItem] = await fixtureDb
+        .insert(payoutBatchItems)
+        .values({
+          runId: payoutRun!.id,
+          sellerId: payoutSeller.id,
+          amountPaise: 25_000,
+        })
+        .returning()
+      payoutBatches[project] = {
+        runId: payoutRun!.id,
+        sellerId: payoutSeller.id,
+        itemId: payoutItem!.id,
+      }
       if (index === 0) {
         const reportDay = new Date('2026-01-01T20:00:00Z')
         const call = {
@@ -671,6 +719,7 @@ export async function prepareFixtures(
       accounts,
       orderProducts,
       adminMoney,
+      payoutBatches,
       reviewProducts,
       couponExamples,
       similarProducts,

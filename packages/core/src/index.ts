@@ -4,6 +4,8 @@ export { checkDatabase, createPool, type DatabasePool } from './db/pool.ts'
 export * as schema from './db/schema/index.ts'
 export { requireEnv } from './env.ts'
 export {
+  findOpenPayoutReservation,
+  getPayoutBatch,
   getPayoutSchedule,
   retryPayoutRun,
 } from './modules/ledger/payout-batches.ts'
@@ -142,6 +144,7 @@ export {
 export {
   recordAdjustment,
   recordPayout,
+  resolvePayoutBatchItem,
   type RecordedEntry,
 } from './modules/ledger/payouts.ts'
 export {

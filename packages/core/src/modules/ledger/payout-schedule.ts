@@ -3,9 +3,12 @@ import type { Transaction } from '../../db/client.ts'
 import { payoutSchedule } from '../../db/schema/index.ts'
 import type { SettingValue } from '../settings/definitions.ts'
 
-export async function readPayoutSchedule(tx: Transaction, lock = false) {
+export async function readPayoutSchedule(
+  tx: Transaction,
+  lock?: 'update' | 'share',
+) {
   const query = tx.select().from(payoutSchedule).where(eq(payoutSchedule.id, 1))
-  const [schedule] = await (lock ? query.for('update') : query)
+  const [schedule] = await (lock ? query.for(lock) : query)
   if (!schedule) throw new Error('The payout schedule row is missing')
   return schedule
 }
@@ -16,7 +19,7 @@ export async function setPayoutCadence(
   days: SettingValue<'payout_interval_days'>,
   now = new Date(),
 ): Promise<void> {
-  const schedule = await readPayoutSchedule(tx, true)
+  const schedule = await readPayoutSchedule(tx, 'update')
   if (schedule.intervalDays === days) return
   await tx
     .update(payoutSchedule)

@@ -38,7 +38,7 @@ Preparation creates reservations for review and leaves the seller ledger untouch
 The worker polls for due work every minute.
 The first failure schedules another attempt five minutes later.
 A second failure remains visible in history and an administrator can choose **Retry** to requeue that run.
-Task 06 connects these reservations to external transfer recording and rechecks eligibility before completing them.
+[Task 06](06-payout-execution.md) connects these reservations to external transfer recording and rechecks eligibility before completing them.
 
 ## Verification
 
