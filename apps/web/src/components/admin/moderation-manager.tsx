@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Card, Notice } from '@/components/ui/feedback'
 import { Field, Select, Textarea } from '@/components/ui/form-controls'
@@ -10,6 +11,20 @@ import { apiRequest, ApiError } from '@/lib/api-client'
 import { formatInr, formatBasisPoints, formatIndianDate } from '@/lib/format'
 import { useClientReady } from '@/lib/use-client-ready'
 import type { ListingReview, QueueItem } from '@/lib/catalogue-operations'
+
+function ListingSeller({ seller }: { seller: QueueItem['seller'] }) {
+  return (
+    <p className="break-words">
+      Seller:{' '}
+      <Link
+        href={`/admin/sellers/${seller.id}`}
+        className="font-medium text-brand-strong underline underline-offset-2"
+      >
+        {seller.displayName}
+      </Link>
+    </p>
+  )
+}
 
 export function ModerationQueue() {
   const [risk, setRisk] = useState('')
@@ -104,6 +119,7 @@ export function ModerationQueue() {
       {items.map((item) => (
         <Card key={item.reviewId}>
           <h2 className="break-words font-semibold">{item.product.title}</h2>
+          <ListingSeller seller={item.seller} />
           <p>
             Risk: {item.risk ?? 'Awaiting screening'};{' '}
             {item.product.categoryName}
@@ -188,10 +204,8 @@ export function ModerationDetail({
       <Card className="min-w-0">
         <h2 className="break-words text-lg font-semibold">{product.title}</h2>
         <p>Status: {product.status.replaceAll('_', ' ')}</p>
-        <p>
-          Seller: {review.seller.displayName}; business status:{' '}
-          {review.seller.status}
-        </p>
+        <ListingSeller seller={review.seller} />
+        <p>Business status: {review.seller.status}</p>
         <p>
           {product.category.path.join(' > ')}; brand:{' '}
           {product.brand?.name ?? 'Unbranded'}

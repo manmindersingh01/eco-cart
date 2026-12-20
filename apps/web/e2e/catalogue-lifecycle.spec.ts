@@ -18,6 +18,12 @@ test('C01 C02 C05 C06 @smoke quantity, review decisions and public visibility', 
   test.setTimeout(180000)
   const { sellerEmail, adminEmail, categoryId } = fixturesFor(info.project.name)
   await signIn(page, sellerEmail)
+  const profile = await page.request.get('/api/seller/profile')
+  expect(profile.status()).toBe(200)
+  const { seller } = z
+    .object({ seller: z.object({ id: z.string(), displayName: z.string() }) })
+    .parse(await profile.json())
+  const sellerHref = `/admin/sellers/${seller.id}`
   await page.goto('/seller/products/new')
   await page.getByLabel('Leaf category').selectOption(categoryId)
   await expect(
@@ -115,7 +121,18 @@ test('C01 C02 C05 C06 @smoke quantity, review decisions and public visibility', 
     await signIn(admin, adminEmail)
     await admin.goto('/admin/moderation')
     await admin.getByLabel('Screening risk').selectOption('low')
-    await admin.locator(`a[href="/admin/moderation/${product.id}"]`).click()
+    const listingCard = admin
+      .getByRole('heading', {
+        name: 'Catalogue lifecycle bamboo bowl',
+        exact: true,
+      })
+      .locator('..')
+    const queueSeller = listingCard.getByRole('link', {
+      name: seller.displayName,
+      exact: true,
+    })
+    await expect(queueSeller).toHaveAttribute('href', sellerHref)
+    await listingCard.getByRole('link', { name: 'Review listing' }).click()
     await expect(
       admin.getByRole('heading', { name: 'Review listing', exact: true }),
     ).toBeVisible()
@@ -127,6 +144,28 @@ test('C01 C02 C05 C06 @smoke quantity, review decisions and public visibility', 
     expect(
       (await new AxeBuilder({ page: admin }).analyze()).violations,
     ).toEqual([])
+    const reviewSeller = admin.getByRole('link', {
+      name: seller.displayName,
+      exact: true,
+    })
+    await expect(reviewSeller).toHaveAttribute('href', sellerHref)
+    await reviewSeller.press('Enter')
+    await expect(
+      admin.getByRole('heading', { name: seller.displayName, exact: true }),
+    ).toBeVisible()
+    await admin.goBack()
+    await expect(
+      admin.getByRole('heading', { name: 'Review listing', exact: true }),
+    ).toBeVisible()
+    await admin.emulateMedia({ colorScheme: 'dark' })
+    await expect
+      .poll(
+        async () =>
+          (await new AxeBuilder({ page: admin }).analyze()).violations,
+      )
+      .toEqual([])
+    await expect(reviewSeller).toBeVisible()
+    await admin.emulateMedia({ colorScheme: 'light' })
     await admin.screenshot({
       path: info.outputPath('administrator-review.png'),
       fullPage: true,
