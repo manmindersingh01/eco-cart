@@ -1,6 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { parseArgs } from 'node:util'
-import { crc32, deflateSync } from 'node:zlib'
 import {
   createAppAuth,
   createDatabase,
@@ -14,6 +13,7 @@ import {
 } from '@ecokart/core'
 import {
   createTestVideo,
+  readExamplePhoto,
   startFakeRazorpay,
   startFakeShiprocket,
   testPdf,
@@ -360,42 +360,6 @@ async function signIn(browser: Browser, email: string): Promise<string[]> {
 }
 
 /* ---------- Files the people upload ---------- */
-
-/** One PNG chunk: its length, type, data, and checksum. */
-function pngChunk(type: string, data: Buffer): Buffer {
-  const length = Buffer.alloc(4)
-  length.writeUInt32BE(data.length)
-  const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
-  const check = Buffer.alloc(4)
-  check.writeUInt32BE(crc32(body))
-  return Buffer.concat([length, body, check])
-}
-
-/** An 800 by 800 PNG with a soft gradient, made without any image library. */
-function demoPhoto(): Buffer {
-  const side = 800
-  const rows = Buffer.alloc((side * 3 + 1) * side)
-  for (let y = 0; y < side; y += 1) {
-    const start = y * (side * 3 + 1)
-    for (let x = 0; x < side; x += 1) {
-      const at = start + 1 + x * 3
-      rows[at] = 40 + Math.round((x / side) * 120)
-      rows[at + 1] = 120 + Math.round((y / side) * 100)
-      rows[at + 2] = 90
-    }
-  }
-  const header = Buffer.alloc(13)
-  header.writeUInt32BE(side, 0)
-  header.writeUInt32BE(side, 4)
-  header.writeUInt8(8, 8) // bits per channel
-  header.writeUInt8(2, 9) // red, green, blue
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    pngChunk('IHDR', header),
-    pngChunk('IDAT', deflateSync(rows)),
-    pngChunk('IEND', Buffer.alloc(0)),
-  ])
-}
 
 /** Sends a file straight to object storage with a signed form, as a browser does. */
 async function uploadWith(
@@ -770,19 +734,19 @@ const steps: Step[] = [
       )
 
       for (let photo = 0; photo < 2; photo += 1) {
-        const file = demoPhoto()
+        const file = await readExamplePhoto('lunch-box')
         const form = expectStatus(
           await seller.post(
             `/api/seller/products/${story.productId}/images/uploads`,
             {
-              contentType: 'image/png',
+              contentType: 'image/jpeg',
               size: file.length,
             },
           ),
           201,
           'The photo upload form',
         )
-        const uploadKey = await uploadWith(form, file, 'image/png')
+        const uploadKey = await uploadWith(form, file, 'image/jpeg')
         expectStatus(
           await seller.post(`/api/seller/products/${story.productId}/images`, {
             uploadKey,

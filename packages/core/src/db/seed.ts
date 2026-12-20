@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import sharp from 'sharp'
 import { requireEnv } from '../env.ts'
+import { readExamplePhoto, type ExamplePhoto } from './example-photos.ts'
 import type { JobQueue } from '../lib/queue.ts'
 import {
   createObjectStorage,
@@ -385,8 +385,8 @@ export interface ExampleProduct {
   /** Left out: 1. */
   minOrderQuantity?: number
   variants: NewVariant[]
-  /** The example photo: a circle of the second colour on the first. */
-  colours: [string, string]
+  /** The listing's photo, from example-photos/. */
+  photo: ExamplePhoto
 }
 
 /** Two or three listings for each example seller; prices are examples only. */
@@ -428,7 +428,7 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         },
       },
     ],
-    colours: ['#e8f0e3', '#7a9a5b'],
+    photo: 'bamboo-toothbrush',
   },
   {
     sellerEmail: 'seller1@ecokart.test',
@@ -452,7 +452,7 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         },
       },
     ],
-    colours: ['#f3efe2', '#4f7d4a'],
+    photo: 'soap',
   },
   {
     sellerEmail: 'seller2@ecokart.test',
@@ -492,7 +492,7 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         },
       },
     ],
-    colours: ['#f5ead6', '#c49a5a'],
+    photo: 'cutting-board',
   },
   {
     sellerEmail: 'seller2@ecokart.test',
@@ -517,7 +517,7 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         },
       },
     ],
-    colours: ['#f1e4cc', '#a8773f'],
+    photo: 'spatula-set',
   },
   {
     sellerEmail: 'seller2@ecokart.test',
@@ -543,7 +543,7 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         },
       },
     ],
-    colours: ['#f4edd8', '#b7924f'],
+    photo: 'bamboo-straw',
   },
   {
     sellerEmail: 'seller3@ecokart.test',
@@ -583,7 +583,7 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         },
       },
     ],
-    colours: ['#ede3cf', '#8c6b3e'],
+    photo: 'jute-bag',
   },
   {
     sellerEmail: 'seller3@ecokart.test',
@@ -622,7 +622,7 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         },
       },
     ],
-    colours: ['#e6ebef', '#5b6b78'],
+    photo: 'steel-bottle',
   },
 ]
 
@@ -724,16 +724,6 @@ function examplePath(
   return null
 }
 
-/** A plain 1200 pixel square: a circle of one colour on another. */
-const examplePhoto = ([background, circle]: [string, string]) =>
-  sharp(
-    Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200"><rect width="1200" height="1200" fill="${background}"/><circle cx="600" cy="600" r="380" fill="${circle}"/></svg>`,
-    ),
-  )
-    .png()
-    .toBuffer()
-
 async function seedProduct(
   { db, worker, storage }: ProductSeedServices,
   seller: SellerContext,
@@ -816,8 +806,8 @@ async function seedProduct(
     }),
   )
   const uploadKey = `uploads/${product.id}/${randomUUID()}`
-  await storage.write(uploadKey, await examplePhoto(example.colours), {
-    contentType: 'image/png',
+  await storage.write(uploadKey, await readExamplePhoto(example.photo), {
+    contentType: 'image/jpeg',
   })
   await withContext(db, seller, (tx) =>
     addImage(tx, storage, queue, seller, product.id, {

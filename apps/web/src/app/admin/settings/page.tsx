@@ -64,7 +64,7 @@ async function AdminSettingsContent() {
             <li key={id}>
               <a
                 href={`#${id}`}
-                className="inline-flex min-h-11 items-center rounded-lg border bg-surface px-3 text-sm font-medium hover:border-brand hover:text-brand-strong"
+                className="inline-flex min-h-11 items-center rounded-lg border border-border-strong bg-surface px-3 text-sm transition-colors hover:bg-surface-subtle pointer-fine:min-h-9"
               >
                 {label}
               </a>

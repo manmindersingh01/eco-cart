@@ -1,4 +1,8 @@
 import type { Metadata, Viewport } from 'next'
+// Inter, served from this app (Fontsource's copy), so a build never depends
+// on reaching a font service. Its rules carry each script's character range,
+// so a page downloads Latin, and Latin Extended only for a ₹ sign.
+import '@fontsource-variable/inter/wght.css'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -15,8 +19,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   colorScheme: 'light dark',
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f7faf7' },
-    { media: '(prefers-color-scheme: dark)', color: '#0d1712' },
+    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+    { media: '(prefers-color-scheme: dark)', color: '#111110' },
   ],
 }
 

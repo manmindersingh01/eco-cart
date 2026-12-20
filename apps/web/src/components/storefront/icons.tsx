@@ -39,17 +39,6 @@ export function ChevronDownIcon(props: IconProps) {
   )
 }
 
-export function GridIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
-      <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
-      <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
-      <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
-    </Icon>
-  )
-}
-
 export function ShieldCheckIcon(props: IconProps) {
   return (
     <Icon {...props}>
@@ -93,24 +82,6 @@ export function LeafIcon(props: IconProps) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" {...props}>
       <path d="M20 4c-9 0-15 4.5-15 11.5 0 1.6.4 3 1 4.2C8 14 12 10.5 16 8.5c-3.5 2.5-6.6 6-8.4 11.2 1.1.5 2.3.8 3.6.8C18 20.5 20 13 20 4z" />
-    </svg>
-  )
-}
-
-/** A large leaf outline with its veins, for backgrounds. */
-export function LeafOutline(props: IconProps) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 200 200"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      {...props}
-    >
-      <path d="M182 18C92 18 30 62 30 132c0 16 4 30 10 42 20-60 60-95 100-115-35 25-66 60-84 112 11 5 23 8 36 8 70 0 90-75 90-161z" />
-      <path d="M78 120l-26-8M96 98l-30-14M116 78l-28-20M64 146l-22-2" />
     </svg>
   )
 }

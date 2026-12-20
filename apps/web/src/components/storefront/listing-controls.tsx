@@ -89,7 +89,7 @@ export function ListingControls({
       noValidate
       // Phone: brand and sort, then the two prices, side by side, so the
       // results start near the top. Wide: one row of four.
-      className="grid grid-cols-2 gap-3 rounded-xl border bg-surface p-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-end"
+      className="grid grid-cols-2 gap-x-3 gap-y-4 border-y py-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-end"
     >
       <Field label="Brand" htmlFor="listing-brand" className="order-1">
         <Select
@@ -150,7 +150,7 @@ export function ListingControls({
       <div className="order-5 col-span-2 flex flex-wrap items-center justify-between gap-3 lg:col-span-4">
         <label
           htmlFor="listing-out-of-stock"
-          className="flex min-h-11 items-center gap-2 text-sm"
+          className="flex min-h-11 items-center gap-2 text-sm text-muted pointer-fine:min-h-8"
         >
           <Checkbox
             id="listing-out-of-stock"
@@ -159,7 +159,7 @@ export function ListingControls({
           />
           Show products that are out of stock
         </label>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           {filtered ? (
             <Link
               href={listingHref(path, query, {
@@ -168,18 +168,20 @@ export function ListingControls({
                 maxPricePaise: undefined,
                 includeOutOfStock: undefined,
               })}
-              className="text-sm font-semibold text-brand-strong underline-offset-4 hover:underline"
+              className="text-sm text-muted underline underline-offset-4 transition-colors hover:text-foreground"
             >
               Clear filters
             </Link>
           ) : null}
-          <Button type="submit">Apply filters</Button>
+          <Button type="submit" variant="secondary">
+            Apply filters
+          </Button>
         </div>
       </div>
       {error ? (
         <p
           role="alert"
-          className="order-6 col-span-2 text-sm font-medium text-danger lg:col-span-4"
+          className="order-6 col-span-2 text-xs font-medium text-danger lg:col-span-4"
         >
           {error}
         </p>

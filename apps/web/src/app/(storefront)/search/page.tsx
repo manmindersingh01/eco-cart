@@ -8,13 +8,15 @@ import {
 } from '@ecokart/core'
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
-import { Suspense } from 'react'
+import Link from 'next/link'
+import { Suspense, type ComponentProps, type ReactNode } from 'react'
 import { ListingControls } from '@/components/storefront/listing-controls'
 import { ListingPager } from '@/components/storefront/listing-pager'
 import { ProductGrid } from '@/components/storefront/product-card'
 import { LinkButton } from '@/components/ui/button'
 import { EmptyState, Notice } from '@/components/ui/feedback'
 import { ContentLoading } from '@/components/ui/page-loading'
+import { cx } from '@/lib/classes'
 import { getDatabase } from '@/lib/db'
 import { getPublicBrands } from '@/lib/public-catalogue'
 import { getStorage } from '@/lib/storage'
@@ -34,7 +36,10 @@ const SEARCH_SORTS = [
 
 export default function SearchPage(props: PageProps<'/search'>) {
   return (
-    <main id="main-content" className="page-container flex-1 py-8 sm:py-10">
+    <main
+      id="main-content"
+      className="page-container flex-1 pt-6 pb-20 sm:pt-8 sm:pb-28"
+    >
       {/* Keyword search is never cached: each search is logged for the
           catalogue gap report and limited per address. The words are typed
           in the header's search box, which keeps them on this page. */}
@@ -59,31 +64,25 @@ async function SearchWorkspace({ searchParams }: PageProps<'/search'>) {
   }
   return (
     <>
-      <nav aria-label="Search mode" className="flex flex-wrap gap-3">
-        <LinkButton
-          variant={mode === 'keyword' ? 'primary' : 'secondary'}
-          aria-current={mode === 'keyword' ? 'page' : undefined}
+      <nav aria-label="Search mode" className="flex gap-6 border-b">
+        <SearchModeLink
+          current={mode === 'keyword'}
           href={{ pathname: '/search', query: query.q ? { q: query.q } : {} }}
         >
           Keyword
-        </LinkButton>
-        <LinkButton
-          variant={mode === 'natural' ? 'primary' : 'secondary'}
-          aria-current={mode === 'natural' ? 'page' : undefined}
+        </SearchModeLink>
+        <SearchModeLink
+          current={mode === 'natural'}
           href={{
             pathname: '/search',
             query: { mode: 'natural', ...(query.q ? { q: query.q } : {}) },
           }}
         >
           Natural language
-        </LinkButton>
-        <LinkButton
-          variant={mode === 'photo' ? 'primary' : 'secondary'}
-          aria-current={mode === 'photo' ? 'page' : undefined}
-          href="/search?mode=photo"
-        >
+        </SearchModeLink>
+        <SearchModeLink current={mode === 'photo'} href="/search?mode=photo">
           Photo
-        </LinkButton>
+        </SearchModeLink>
       </nav>
       {mode === 'keyword' ? (
         <SearchResults searchParams={Promise.resolve(raw)} />
@@ -114,7 +113,7 @@ async function SearchResults({
   if (!keyword) {
     return (
       <>
-        <h1 className="text-3xl font-semibold tracking-tight">Search</h1>
+        <h1 className="text-3xl font-semibold">Search</h1>
         <EmptyState
           title="What are you looking for?"
           description="Type in the search box at the top: a product name, a brand, or what it is made of, for example bamboo toothbrush."
@@ -218,8 +217,34 @@ async function SearchResults({
 
 function ResultsHeading({ keyword }: { keyword: string }) {
   return (
-    <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">
+    <h1 className="text-2xl font-semibold break-words sm:text-3xl">
       Results for “{keyword}”
     </h1>
+  )
+}
+
+/** One search mode, as a tab on the line under them. */
+function SearchModeLink({
+  current,
+  href,
+  children,
+}: {
+  current: boolean
+  href: ComponentProps<typeof Link>['href']
+  children: ReactNode
+}) {
+  return (
+    <Link
+      href={href}
+      aria-current={current ? 'page' : undefined}
+      className={cx(
+        '-mb-px inline-flex min-h-11 items-center border-b-2 text-sm transition-colors',
+        current
+          ? 'border-foreground font-medium text-foreground'
+          : 'border-transparent text-muted hover:text-foreground',
+      )}
+    >
+      {children}
+    </Link>
   )
 }

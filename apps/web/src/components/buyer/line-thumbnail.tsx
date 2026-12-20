@@ -7,7 +7,7 @@ import { NoPhoto } from '@/components/storefront/product-photo'
  */
 export function LineThumbnail({ url }: { url: string | null }) {
   return (
-    <div className="relative size-18 shrink-0 overflow-hidden rounded-lg border bg-surface-subtle sm:size-20">
+    <div className="relative size-18 shrink-0 overflow-hidden rounded-lg bg-surface-subtle sm:size-20">
       {url ? (
         <Image
           src={url}

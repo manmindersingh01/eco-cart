@@ -31,7 +31,7 @@ export function ProductGallery({
 
   return (
     <div className="grid gap-3">
-      <div className="relative aspect-square overflow-hidden rounded-xl border bg-surface-subtle">
+      <div className="relative aspect-square overflow-hidden rounded-xl bg-surface-subtle">
         {showVideo && video ? (
           // Sellers cannot add captions to a product video yet, so there is
           // no caption track to offer; the page's text describes the product.
@@ -73,10 +73,10 @@ export function ProductGallery({
                     setShowVideo(false)
                   }}
                   className={cx(
-                    'block size-16 overflow-hidden rounded-lg border-2 bg-surface-subtle sm:size-20',
+                    'block size-16 overflow-hidden rounded-lg bg-surface-subtle ring-offset-2 ring-offset-background transition-shadow sm:size-[4.5rem]',
                     selected
-                      ? 'border-brand'
-                      : 'border-transparent hover:border-border',
+                      ? 'ring-1 ring-foreground'
+                      : 'hover:ring-1 hover:ring-border-strong',
                   )}
                 >
                   <ProductPhoto image={image} sizes="80px" />
@@ -92,10 +92,10 @@ export function ProductGallery({
                 aria-pressed={showVideo}
                 onClick={() => setShowVideo(true)}
                 className={cx(
-                  'relative flex size-16 items-center justify-center overflow-hidden rounded-lg border-2 bg-black sm:size-20',
+                  'relative flex size-16 items-center justify-center overflow-hidden rounded-lg bg-black ring-offset-2 ring-offset-background transition-shadow sm:size-[4.5rem]',
                   showVideo
-                    ? 'border-brand'
-                    : 'border-transparent hover:border-border',
+                    ? 'ring-1 ring-foreground'
+                    : 'hover:ring-1 hover:ring-border-strong',
                 )}
               >
                 {/* The poster is a still from the video, already resized. */}

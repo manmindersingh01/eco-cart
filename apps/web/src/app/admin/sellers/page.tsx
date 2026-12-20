@@ -96,10 +96,10 @@ export default async function AdminSellersPage({
                 <Link
                   href={sellerListHref(filter.status)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-semibold ${
+                  className={`inline-flex min-h-11 items-center rounded-lg border px-3.5 text-sm transition-colors pointer-fine:min-h-9 ${
                     isActive
-                      ? 'border-brand bg-brand text-white'
-                      : 'bg-surface hover:border-brand hover:text-brand-strong'
+                      ? 'border-foreground bg-foreground font-medium text-background'
+                      : 'border-border-strong bg-surface text-muted hover:text-foreground'
                   }`}
                 >
                   {filter.label}
@@ -209,7 +209,7 @@ export default async function AdminSellersPage({
                 </dl>
                 <Link
                   href={sellerDetailHref(seller.id)}
-                  className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-lg border bg-surface px-4 py-2 text-sm font-semibold hover:border-brand hover:text-brand-strong"
+                  className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-border-strong bg-surface px-4 py-1.5 text-sm font-medium transition-colors hover:bg-surface-subtle pointer-fine:min-h-9"
                 >
                   View seller
                 </Link>

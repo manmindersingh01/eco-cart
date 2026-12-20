@@ -68,7 +68,7 @@ export function BrandDiscovery({
 
   return (
     <div className="grid gap-5" aria-busy={pending}>
-      <form onSubmit={submitSearch} className="flex max-w-xl items-end gap-2">
+      <form onSubmit={submitSearch} className="flex max-w-md items-end gap-2">
         <Field
           label="Find a brand"
           htmlFor="public-brand-search"
@@ -96,7 +96,7 @@ export function BrandDiscovery({
       ) : null}
 
       {brands.length ? (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
           {brands.map((brand) => (
             <li key={brand.id} className="min-w-0">
               {/* The brand's products: a search for its name, kept to it. */}
@@ -106,15 +106,15 @@ export function BrandDiscovery({
                   {},
                   { q: brand.name, brand: brand.slug },
                 )}
-                className="group flex h-full min-h-16 items-center gap-3 rounded-2xl border bg-surface p-3 pr-4 transition hover:border-brand hover:shadow-[var(--shadow-card)]"
+                className="flex h-full min-h-14 items-center gap-3 rounded-xl border bg-surface px-3 py-2.5 transition-colors hover:border-border-strong hover:bg-surface-subtle sm:px-4"
               >
                 <span
                   aria-hidden="true"
-                  className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-soft font-display text-lg font-semibold text-brand-strong sm:size-10"
+                  className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-subtle text-xs font-medium text-muted"
                 >
                   {brand.name.trim().charAt(0).toLocaleUpperCase('en-IN')}
                 </span>
-                <span className="line-clamp-2 min-w-0 leading-snug font-semibold break-words group-hover:text-brand-strong">
+                <span className="line-clamp-2 min-w-0 text-sm leading-snug font-medium break-words">
                   {brand.name}
                 </span>
               </Link>
@@ -134,7 +134,7 @@ export function BrandDiscovery({
         />
       )}
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 empty:hidden">
         {nextCursor ? (
           <Button
             variant="secondary"
@@ -144,7 +144,7 @@ export function BrandDiscovery({
             {pending ? 'Loading...' : 'Load more brands'}
           </Button>
         ) : null}
-        <p className="text-sm text-muted">
+        <p className="text-xs text-muted">
           {brands.length === 1
             ? 'Showing 1 brand'
             : `Showing ${brands.length.toLocaleString('en-IN')} brands`}

@@ -34,7 +34,7 @@ export function OrderTotals({
           label="Delivery"
           value={deliveryPaise > 0 ? formatPrice(deliveryPaise) : 'Free'}
         />
-        <div className="mt-1 flex items-baseline justify-between gap-4 border-t pt-3 text-base font-semibold">
+        <div className="mt-1 flex items-baseline justify-between gap-4 border-t pt-3 font-semibold">
           <dt>{totalLabel}</dt>
           <dd>{formatPrice(totalPaise)}</dd>
         </div>

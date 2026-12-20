@@ -143,7 +143,7 @@ export function OwnReviewForm({ slug }: { slug: string }) {
       aria-labelledby="own-review-heading"
       className="grid gap-3"
     >
-      <h2 id="own-review-heading" className="text-xl font-semibold">
+      <h2 id="own-review-heading" className="text-lg font-semibold">
         Your review
       </h2>
       <Card className="grid min-w-0 gap-4">

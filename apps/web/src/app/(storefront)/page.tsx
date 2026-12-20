@@ -12,8 +12,6 @@ import {
 } from '@/components/storefront/home-sections'
 import type { ProductPhotoImage } from '@/components/storefront/product-photo'
 import { EmptyState } from '@/components/ui/feedback'
-import { cx } from '@/lib/classes'
-import { displayFont } from '@/lib/fonts'
 import { getPublicBrands, getPublicCategories } from '@/lib/public-catalogue'
 import { readHomePage } from '@/lib/storefront'
 
@@ -39,22 +37,14 @@ export default async function HomePage() {
   const picks = heroPicks(shelves)
 
   return (
-    // The display serif's variable is set here, so only this page loads it.
-    <main
-      id="main-content"
-      className={cx(displayFont.variable, 'min-w-0 flex-1')}
-    >
-      <HomeHero
-        categories={categories}
-        picks={picks}
-        hasProducts={Boolean(newArrivals)}
-      />
+    <main id="main-content" className="min-w-0 flex-1">
+      <HomeHero picks={picks} hasProducts={Boolean(newArrivals)} />
       <TrustStrip />
 
       {newArrivals ? (
         <Shelf section={newArrivals} priority={6} />
       ) : (
-        <section className="page-container pt-14 sm:pt-20">
+        <section className="page-container pt-16 sm:pt-24">
           <EmptyState
             title="Products are on their way"
             description="Sellers' listings appear here once they are reviewed. Browse the categories below in the meantime."
@@ -76,11 +66,10 @@ export default async function HomePage() {
       <section
         id="brands"
         aria-labelledby="brands-title"
-        className="page-container scroll-mt-28 py-14 sm:py-20"
+        className="page-container scroll-mt-28 pt-16 pb-20 sm:pt-24 sm:pb-28"
       >
         <SectionHeading
           id="brands-title"
-          eyebrow="Meet the makers"
           title="Brands on EcoKart"
           description="Search for a brand, or open one to see what it sells."
         />

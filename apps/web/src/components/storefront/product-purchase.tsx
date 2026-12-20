@@ -120,19 +120,19 @@ export function ProductPurchase({
     : null
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-6">
       <div>
         {variant ? (
-          <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="text-3xl font-semibold">
+          <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 tabular-nums">
+            <span className="text-2xl font-semibold">
               {formatPrice(variant.pricePaise)}
             </span>
             {discount ? (
               <>
-                <span className="text-muted">
+                <span className="text-sm text-muted">
                   MRP <s>{formatPrice(variant.mrpPaise)}</s>
                 </span>
-                <span className="font-semibold text-success">
+                <span className="text-sm font-medium text-success">
                   {discount}% off
                 </span>
               </>
@@ -143,18 +143,18 @@ export function ProductPurchase({
             This combination is not available
           </p>
         )}
-        <p className="mt-1 text-sm text-muted">Price includes GST.</p>
+        <p className="mt-1 text-xs text-muted">Price includes GST.</p>
       </div>
 
       {optionNames.map((name) => (
         <fieldset key={name}>
-          <legend className="text-sm font-semibold">
+          <legend className="text-sm font-medium">
             {name}:{' '}
             <span className="font-normal text-muted">
               {choice[name] ?? 'Choose'}
             </span>
           </legend>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="mt-2.5 flex flex-wrap gap-2">
             {valuesOf(variants, name).map((value) => {
               const selected = choice[name] === value
               const inStock = available(name, value)
@@ -168,10 +168,10 @@ export function ProductPurchase({
                     setOutcome(null)
                   }}
                   className={cx(
-                    'min-h-11 rounded-lg border px-4 text-sm font-medium',
+                    'min-h-11 min-w-11 rounded-lg border px-3.5 text-sm transition-colors pointer-fine:min-h-9',
                     selected
-                      ? 'border-brand bg-brand-soft text-brand-strong'
-                      : 'bg-surface hover:border-brand',
+                      ? 'border-foreground bg-surface text-foreground ring-1 ring-foreground'
+                      : 'border-border-strong bg-surface hover:border-foreground',
                     inStock ? null : 'text-muted line-through',
                   )}
                 >
@@ -189,7 +189,7 @@ export function ProductPurchase({
       {variant ? (
         <p
           className={cx(
-            'text-sm font-semibold',
+            'text-sm font-medium',
             variant.inStock ? 'text-success' : 'text-danger',
           )}
         >
@@ -198,7 +198,7 @@ export function ProductPurchase({
       ) : null}
 
       <div className="grid gap-2">
-        <label htmlFor="purchase-quantity" className="text-sm font-semibold">
+        <label htmlFor="purchase-quantity" className="text-sm font-medium">
           Quantity
           {minOrderQuantity > 1 ? (
             <span className="font-normal text-muted">
@@ -207,9 +207,10 @@ export function ProductPurchase({
             </span>
           ) : null}
         </label>
-        <div className="flex items-center gap-2">
+        {/* One joined control: minus, the number, plus. */}
+        <div className="inline-flex w-fit items-center rounded-lg border border-border-strong">
           <IconButton
-            variant="secondary"
+            variant="quiet"
             aria-label="One fewer"
             disabled={pending || !(wanted > minOrderQuantity)}
             onClick={() =>
@@ -233,10 +234,10 @@ export function ProductPurchase({
             aria-describedby={
               quantityProblem ? 'purchase-quantity-error' : undefined
             }
-            className="min-h-11 w-20 rounded-lg border bg-surface px-3 py-2 text-center"
+            className="h-11 w-14 bg-transparent text-center text-sm tabular-nums pointer-coarse:text-[16px] pointer-fine:h-9"
           />
           <IconButton
-            variant="secondary"
+            variant="quiet"
             aria-label="One more"
             disabled={pending || !(wanted < maxQuantity)}
             onClick={() =>
@@ -251,7 +252,7 @@ export function ProductPurchase({
         {quantityProblem ? (
           <p
             id="purchase-quantity-error"
-            className="text-sm font-medium text-danger"
+            className="text-xs font-medium text-danger"
           >
             {quantityProblem}
           </p>
@@ -263,7 +264,7 @@ export function ProductPurchase({
         disabled={
           pending || !variant || !variant.inStock || Boolean(quantityProblem)
         }
-        className="w-full"
+        className="w-full pointer-fine:min-h-11"
       >
         {pending ? 'Adding...' : 'Add to cart'}
       </Button>
@@ -276,7 +277,7 @@ export function ProductPurchase({
           </p>
           <Link
             href="/cart"
-            className="mt-2 inline-block font-semibold underline underline-offset-4"
+            className="mt-1.5 inline-block font-medium underline underline-offset-4"
           >
             View cart
           </Link>

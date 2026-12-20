@@ -57,7 +57,7 @@ async function Invoices({ searchParams }: PageProps<'/seller/invoices'>) {
   return (
     <>
       {page.items.length ? (
-        <ul className="grid gap-3">
+        <ul className="card-list">
           {page.items.map((invoice) => (
             <li key={invoice.id}>
               <Card className="grid min-w-0 gap-3" data-invoice-id={invoice.id}>

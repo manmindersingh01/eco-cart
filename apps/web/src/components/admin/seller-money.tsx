@@ -166,7 +166,7 @@ export async function SellerMoney({
           entries reduce it. Entries cannot be edited or deleted.
         </p>
         {ledger.items.length ? (
-          <ul className="grid gap-3">
+          <ul className="card-list">
             {ledger.items.map((entry) => (
               <li key={entry.id}>
                 <Card className="grid min-w-0 gap-3">

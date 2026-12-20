@@ -57,7 +57,7 @@ async function Balances({ searchParams }: PageProps<'/admin/payouts'>) {
     <>
       <section aria-label="Seller balances" className="grid gap-3">
         {page.items.length ? (
-          <ul className="grid gap-3">
+          <ul className="card-list">
             {page.items.map((seller) => (
               <li key={seller.sellerId} data-seller-id={seller.sellerId}>
                 <Card className="grid min-w-0 gap-3">

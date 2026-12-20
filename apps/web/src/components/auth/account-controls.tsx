@@ -91,7 +91,7 @@ export function AccountControls({
   }
 
   if (loading) {
-    return <Skeleton className="h-11 w-28" />
+    return <Skeleton className="h-9 w-20" />
   }
 
   if (!account) {
@@ -112,7 +112,7 @@ export function AccountControls({
     }
     return (
       <div className="flex items-center">
-        <LinkButton href="/sign-in" variant="secondary">
+        <LinkButton href="/sign-in" variant={compact ? 'quiet' : 'secondary'}>
           Sign in
         </LinkButton>
       </div>
@@ -138,11 +138,11 @@ export function AccountControls({
   // the logo. `max-sm:hidden` rather than `hidden`: a variant comes later in
   // the stylesheet, so it wins over a button's own inline-flex.
   return (
-    <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-3">
+    <div className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-x-1 gap-y-2">
       {/* Compact: the name is in Sign out's label, and a hidden block here
           would still take a gap in the row. */}
       {compact ? null : (
-        <div className="min-w-0 max-w-full text-right max-sm:hidden">
+        <div className="mr-3 max-w-full min-w-0 text-right max-sm:hidden">
           <p className="truncate text-sm font-medium">{label}</p>
           <p className="text-xs text-muted">{account.role}</p>
         </div>
@@ -153,7 +153,7 @@ export function AccountControls({
           <span className="max-sm:hidden">{portal.label}</span>
         </LinkButton>
       ) : compact && !portal ? (
-        <span className="min-w-0 max-w-full text-sm font-medium break-all max-sm:hidden">
+        <span className="mx-2 max-w-full min-w-0 text-sm break-all text-muted max-sm:hidden">
           {label}
         </span>
       ) : null}

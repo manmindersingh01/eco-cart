@@ -37,9 +37,9 @@ export function QuantityStepper({
   }
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="inline-flex items-center rounded-lg border border-border-strong">
       <IconButton
-        variant="secondary"
+        variant="quiet"
         aria-label={`One fewer, ${label}`}
         disabled={disabled || value <= min}
         onClick={() => onChange(Math.max(min, value - 1))}
@@ -59,10 +59,10 @@ export function QuantityStepper({
         onKeyDown={(event) => {
           if (event.key === 'Enter') commit(event.currentTarget.value.trim())
         }}
-        className="min-h-11 w-12 rounded-lg border bg-surface px-1 py-2 text-center text-sm disabled:opacity-55"
+        className="h-11 w-11 bg-transparent px-1 text-center text-sm tabular-nums disabled:opacity-50 pointer-coarse:text-[16px] pointer-fine:h-9 pointer-fine:w-10"
       />
       <IconButton
-        variant="secondary"
+        variant="quiet"
         aria-label={`One more, ${label}`}
         disabled={disabled || value >= ceiling}
         onClick={() => onChange(Math.min(ceiling, value + 1))}

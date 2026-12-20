@@ -58,7 +58,7 @@ async function Coupons({ searchParams }: PageProps<'/admin/coupons'>) {
     <>
       <section aria-label="Coupon list">
         {page.items.length ? (
-          <ul className="grid gap-4">
+          <ul className="card-list">
             {page.items.map((coupon) => (
               <li key={coupon.id} data-coupon-id={coupon.id}>
                 <Card className="grid min-w-0 gap-4">

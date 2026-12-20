@@ -187,10 +187,10 @@ export function CartManager() {
 
   const blocked = cart.lines.some((line) => line.problem)
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-16">
       <div className="grid gap-4">
         {messages}
-        <ul className="grid gap-3" aria-label="Items in your cart">
+        <ul className="divide-y border-y" aria-label="Items in your cart">
           {cart.lines.map((line) => (
             <li key={line.variantId}>
               <CartLineCard
@@ -207,7 +207,7 @@ export function CartManager() {
 
       <div className="grid gap-4 lg:sticky lg:top-6">
         <Card className="grid gap-4">
-          <h2 className="text-lg font-semibold">Order summary</h2>
+          <h2 className="text-base font-semibold">Order summary</h2>
           <OrderTotals
             subtotalPaise={cart.subtotalPaise}
             discountPaise={cart.discountPaise}
@@ -234,7 +234,7 @@ export function CartManager() {
         </Card>
 
         <Card className="grid gap-3">
-          <h2 className="font-semibold">Coupon</h2>
+          <h2 className="text-sm font-medium">Coupon</h2>
           {cart.coupon ? (
             <div className="grid gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -317,29 +317,27 @@ function CartLineCard({
     // Phone: the photo and the details side by side, with the quantity,
     // Remove, and the line's total in a row of their own below them.
     // Wider: the controls form a third column.
-    <Card
+    <div
       className={cx(
-        'grid grid-cols-[auto_minmax(0,1fr)] gap-3 transition-opacity sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-4',
+        'grid grid-cols-[auto_minmax(0,1fr)] gap-3 py-5 transition-opacity sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-5',
         busy && 'opacity-60',
       )}
       aria-busy={busy || undefined}
     >
       <LineThumbnail url={line.imageUrl} />
       <div className="grid min-w-0 content-start gap-1">
-        <h3 className="font-semibold">
+        <h3 className="text-sm font-medium">
           <Link
             href={`/products/${line.productSlug}`}
-            className="break-words hover:text-brand-strong hover:underline"
+            className="break-words underline-offset-4 hover:underline"
           >
             {line.title}
           </Link>
         </h3>
         {options ? <p className="text-sm text-muted">{options}</p> : null}
         <p className="text-xs text-muted">Sold by {line.sellerName}</p>
-        <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-          <span className="font-medium">
-            {formatPrice(line.unitPricePaise)} each
-          </span>
+        <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm tabular-nums">
+          <span>{formatPrice(line.unitPricePaise)} each</span>
           {discount ? (
             <s className="text-xs text-muted">
               <span className="sr-only">MRP </span>
@@ -353,7 +351,7 @@ function CartLineCard({
           </p>
         ) : null}
         {line.problem ? (
-          <p className="text-sm font-medium text-danger">{line.problem}</p>
+          <p className="text-xs font-medium text-danger">{line.problem}</p>
         ) : null}
       </div>
       <div className="col-span-2 flex flex-wrap items-center justify-between gap-3 sm:col-span-1 sm:flex-col sm:items-end sm:justify-start">
@@ -378,7 +376,7 @@ function CartLineCard({
             Remove
           </Button>
         </div>
-        <p className="font-semibold sm:order-first">
+        <p className="text-sm font-semibold tabular-nums sm:order-first">
           <span className="sr-only">Line total </span>
           {formatPrice(line.lineTotalPaise)}
         </p>
@@ -393,6 +391,6 @@ function CartLineCard({
           </Button>
         ) : null}
       </div>
-    </Card>
+    </div>
   )
 }

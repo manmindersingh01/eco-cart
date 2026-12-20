@@ -12,11 +12,12 @@ export const instant = false
 
 export default function AddressesPage() {
   return (
-    <main id="main-content" className="page-container flex-1 py-8 sm:py-10">
+    <main
+      id="main-content"
+      className="page-container flex-1 pt-8 pb-20 sm:pt-10 sm:pb-28"
+    >
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          Your addresses
-        </h1>
+        <h1 className="text-2xl font-semibold sm:text-3xl">Your addresses</h1>
         <AccountNav current="/account/addresses" />
         <Suspense fallback={<ContentLoading />}>
           <Addresses />

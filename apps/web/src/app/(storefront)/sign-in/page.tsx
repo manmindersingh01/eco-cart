@@ -40,12 +40,10 @@ async function SignInContent({ searchParams }: SignInPageProps) {
       id="main-content"
       className="page-container flex flex-1 items-center py-12 sm:py-20"
     >
-      <Card className="mx-auto w-full max-w-md p-6 sm:p-8">
-        <div className="mb-7">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Sign in to EcoKart
-          </h1>
-          <p className="mt-2 text-sm text-muted">
+      <Card className="mx-auto w-full max-w-sm p-6 sm:p-8">
+        <div className="mb-6">
+          <h1 className="text-2xl font-semibold">Sign in to EcoKart</h1>
+          <p className="mt-1.5 text-sm text-muted">
             Use the one-time code sent to your email address
             {phoneEnabled ? ' or Indian mobile number' : ''}.
           </p>

@@ -19,11 +19,12 @@ export const instant = false
 
 export default function OrdersPage(props: PageProps<'/account/orders'>) {
   return (
-    <main id="main-content" className="page-container flex-1 py-8 sm:py-10">
+    <main
+      id="main-content"
+      className="page-container flex-1 pt-8 pb-20 sm:pt-10 sm:pb-28"
+    >
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          Your orders
-        </h1>
+        <h1 className="text-2xl font-semibold sm:text-3xl">Your orders</h1>
         <AccountNav current="/account/orders" />
         <Suspense fallback={<ContentLoading />}>
           <Orders {...props} />
@@ -75,12 +76,12 @@ async function Orders({ searchParams }: PageProps<'/account/orders'>) {
 
   return (
     <div className="grid gap-4">
-      <ul className="grid gap-3">
+      <ul className="card-list">
         {page.items.map((order) => {
           const progress = PROGRESS[order.progress]
           return (
             <li key={order.id}>
-              <Card className="relative flex gap-3 transition-colors focus-within:border-brand hover:border-brand sm:gap-4">
+              <Card className="relative flex gap-3 transition-colors focus-within:bg-surface-subtle hover:bg-surface-subtle sm:gap-4">
                 <LineThumbnail url={order.firstItem.imageUrl} />
                 <div className="grid min-w-0 flex-1 gap-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">

@@ -30,11 +30,24 @@ export function ShoppingAssistant({
   const latest = turns.at(-1)?.answer
   useEffect(() => () => active.current?.abort(), [])
   return (
-    <details className="min-w-0 rounded-xl border bg-surface p-5">
-      <summary className="cursor-pointer py-2 text-lg font-semibold">
+    <details className="group min-w-0 rounded-xl border bg-surface px-5 py-1 open:pb-5 sm:px-6">
+      {/* list-none and the marker rule hide the browser's triangle; the
+          plus turns into a cross while open. */}
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 text-base font-medium [&::-webkit-details-marker]:hidden">
         Shopping assistant
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 20 20"
+          className="size-4 shrink-0 text-muted transition-transform group-open:rotate-45"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        >
+          <path d="M10 4v12M4 10h12" />
+        </svg>
       </summary>
-      <div className="mt-4 grid min-w-0 gap-4">
+      <div className="mt-2 grid min-w-0 gap-4">
         <p className="text-sm text-muted">
           Ask about the products here or compare two products. Answers use
           catalogue facts and may be unable to answer. Keep personal and payment

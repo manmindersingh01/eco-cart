@@ -105,7 +105,7 @@ export function DiscoverySearch({
   const cursor = mode === 'natural' ? initial.cursor : photoCursor
   return (
     <div className="grid min-w-0 gap-6">
-      <h1 className="text-3xl font-semibold tracking-tight">
+      <h1 className="text-3xl font-semibold">
         {mode === 'natural' ? 'Natural language search' : 'Search by photo'}
       </h1>
       <p className="text-muted">

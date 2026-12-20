@@ -84,16 +84,16 @@ export function ConfirmationDialog({
             first?.focus()
           }
         }}
-        className="m-auto w-[min(32rem,calc(100%-2rem))] rounded-xl border bg-surface p-0 text-foreground shadow-2xl backdrop:bg-black/55"
+        className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border bg-surface p-0 text-foreground shadow-[var(--shadow-raised)] backdrop:bg-black/40"
       >
         <div className="p-6">
-          <h2 id={titleId} className="text-xl font-semibold">
+          <h2 id={titleId} className="text-lg font-semibold">
             {title}
           </h2>
-          <p id={descriptionId} className="mt-2 text-sm text-muted">
+          <p id={descriptionId} className="mt-1.5 text-sm text-muted">
             {description}
           </p>
-          <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <div className="mt-6 flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={closeDialog}>
               {dismissLabel}
             </Button>

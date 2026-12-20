@@ -12,24 +12,26 @@ export function Breadcrumbs({
   currentId?: string
 }) {
   return (
-    <nav aria-label="Breadcrumb" className="text-sm">
-      <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted">
+    <nav aria-label="Breadcrumb" className="text-xs">
+      <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-muted">
         <li>
-          <Link href="/" className="hover:text-brand-strong hover:underline">
+          <Link href="/" className="transition-colors hover:text-foreground">
             Home
           </Link>
         </li>
         {trail.map((step) => (
-          <li key={step.id} className="flex items-center gap-2">
-            <span aria-hidden="true">›</span>
+          <li key={step.id} className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="text-border-strong">
+              /
+            </span>
             {step.id === currentId ? (
-              <span aria-current="page" className="font-medium text-foreground">
+              <span aria-current="page" className="text-foreground">
                 {step.name}
               </span>
             ) : (
               <Link
                 href={`/categories/${step.slug}`}
-                className="hover:text-brand-strong hover:underline"
+                className="transition-colors hover:text-foreground"
               >
                 {step.name}
               </Link>

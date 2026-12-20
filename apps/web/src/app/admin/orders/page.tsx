@@ -131,14 +131,14 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
         />
       ) : (
         <>
-          <ul className="grid gap-4">
+          <ul className="card-list">
             {page.items.map((order) => (
               <li key={order.id}>
                 <Card className="flex flex-wrap justify-between gap-4 break-words">
                   <div className="min-w-0">
-                    <h2 className="font-semibold">
+                    <h2 className="font-medium">
                       <Link
-                        className="text-brand-strong hover:underline"
+                        className="underline-offset-4 hover:underline"
                         href={`/admin/orders/${order.id}?${new URLSearchParams(Object.entries(filters).filter((entry): entry is [string, string] => Boolean(entry[1])))}`}
                       >
                         Order {order.orderNumber}
@@ -147,13 +147,14 @@ async function Orders({ searchParams }: PageProps<'/admin/orders'>) {
                     <p className="text-sm text-muted">
                       {formatIndianDate(order.placedAt, { includeTime: true })}
                     </p>
-                    <p>{order.buyerName}</p>
+                    <p className="text-sm">{order.buyerName}</p>
                   </div>
-                  <div className="grid gap-1">
-                    <p className="font-semibold">
+                  {/* Right-aligned beside the order, so amounts line up. */}
+                  <div className="grid justify-items-start gap-1 sm:justify-items-end sm:text-right">
+                    <p className="font-semibold tabular-nums">
                       {formatInr(order.totalPaise)}
                     </p>
-                    <p className="text-sm">
+                    <p className="text-sm text-muted">
                       {order.paymentMethod === 'cod'
                         ? 'Cash on delivery'
                         : 'Online payment'}{' '}

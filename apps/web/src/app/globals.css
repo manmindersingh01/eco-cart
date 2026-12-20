@@ -1,73 +1,89 @@
 @import 'tailwindcss';
 
+/*
+ * EcoKart's look: a quiet retail style. White space, neutral surfaces, and
+ * hairline borders carry the layout; deep green appears only where it means
+ * something (the main action, a link, the current place). Type is Inter at
+ * small, even sizes.
+ */
 :root {
-  --background: #f7faf7;
+  --background: #ffffff;
   --surface: #ffffff;
-  --surface-subtle: #eef5f0;
-  --foreground: #14201a;
-  --muted: #55645c;
-  --brand: #176b42;
-  --brand-strong: #0f5232;
-  --brand-soft: #dff3e7;
-  --border: #cfdbd3;
-  --focus: #2563eb;
-  --success: #147a46;
-  --success-soft: #e1f5e9;
-  --warning: #8a5200;
-  --warning-soft: #fff1cf;
+  --surface-subtle: #f6f6f4;
+  /* The portals' page, so their white panels stand apart from it. */
+  --canvas: #f9f9f8;
+  --foreground: #191917;
+  --muted: #6b6a66;
+  --brand: #1d5b42;
+  --brand-strong: #154532;
+  --brand-soft: #edf4f0;
+  --border: #e8e7e3;
+  --border-strong: #d5d4cf;
+  --focus: #1d5b42;
+  --success: #18794e;
+  --success-soft: #ebf5ef;
+  --warning: #8a5a00;
+  --warning-soft: #fcf4e2;
   --danger: #b42318;
-  --danger-soft: #fee9e7;
-  --shadow-card: 0 1px 2px rgb(20 32 26 / 8%), 0 8px 24px rgb(20 32 26 / 6%);
+  --danger-soft: #fdeeec;
+  --shadow-card: 0 1px 2px rgb(25 25 23 / 4%);
   --shadow-raised:
-    0 1px 2px rgb(20 32 26 / 6%), 0 18px 40px -12px rgb(20 32 26 / 18%);
-  /* The home page's warm canvas and its deep green band. */
-  --sand: #f5efe3;
-  --forest: #0f3a26;
-  --forest-soft: #bfe8cf;
+    0 1px 2px rgb(25 25 23 / 4%), 0 16px 40px -16px rgb(25 25 23 / 18%);
   --page-width: 80rem;
-  --page-gutter: clamp(1rem, 3vw, 2rem);
-  --radius-sm: 0.5rem;
-  --radius-md: 0.75rem;
-  --radius-lg: 1rem;
+  --page-gutter: clamp(1rem, 3.5vw, 2.5rem);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0d1712;
-    --surface: #14221a;
-    --surface-subtle: #1b2d22;
-    --foreground: #e8efe9;
-    --muted: #a9b8ae;
-    --brand: #65d69b;
-    --brand-strong: #91e7b8;
-    --brand-soft: #173d29;
-    --border: #34493b;
-    --focus: #7aa7ff;
-    --success: #70dda2;
-    --success-soft: #173d29;
-    --warning: #f5c66c;
-    --warning-soft: #43351d;
-    --danger: #ff938a;
-    --danger-soft: #472421;
-    --shadow-card: 0 1px 2px rgb(0 0 0 / 25%), 0 8px 24px rgb(0 0 0 / 20%);
+    --background: #111110;
+    --surface: #181817;
+    --surface-subtle: #1f1f1d;
+    --canvas: #111110;
+    --foreground: #ededeb;
+    --muted: #a3a29d;
+    --brand: #82cba5;
+    --brand-strong: #a3dcbe;
+    --brand-soft: #1a2a21;
+    --border: #2a2a27;
+    --border-strong: #3a3a36;
+    --focus: #82cba5;
+    --success: #74d3a2;
+    --success-soft: #16281e;
+    --warning: #efc36e;
+    --warning-soft: #2d2414;
+    --danger: #ff9389;
+    --danger-soft: #331c1a;
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 30%);
     --shadow-raised:
-      0 1px 2px rgb(0 0 0 / 30%), 0 18px 40px -12px rgb(0 0 0 / 55%);
-    --sand: #15241b;
-    --forest: #12301f;
-    --forest-soft: #a6e2bf;
+      0 1px 2px rgb(0 0 0 / 30%), 0 16px 40px -16px rgb(0 0 0 / 70%);
   }
+}
+
+/*
+ * Arial sized to Inter's metrics, so text keeps its place while Inter
+ * loads (the numbers Next.js's font tools use for Inter).
+ */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial');
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
+  size-adjust: 107.12%;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-surface-subtle: var(--surface-subtle);
+  --color-canvas: var(--canvas);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-brand: var(--brand);
   --color-brand-strong: var(--brand-strong);
   --color-brand-soft: var(--brand-soft);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-focus: var(--focus);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
@@ -75,10 +91,50 @@
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
-  --color-sand: var(--sand);
-  --color-forest: var(--forest);
-  --color-forest-soft: var(--forest-soft);
-  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+}
+
+/*
+ * The type and corner scales are smaller than Tailwind's defaults, so every
+ * screen reads as one calm system: `text-base` is 14px body text and
+ * `rounded-xl` an 8px card. Larger sizes tighten their letter spacing the
+ * way Inter is designed to be set.
+ */
+@theme {
+  --font-sans:
+    'Inter Variable', 'Inter Fallback', ui-sans-serif, system-ui, -apple-system,
+    'Segoe UI', Roboto, sans-serif;
+
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-lg--letter-spacing: -0.011em;
+  --text-xl: 1.125rem;
+  --text-xl--line-height: 1.625rem;
+  --text-xl--letter-spacing: -0.014em;
+  --text-2xl: 1.375rem;
+  --text-2xl--line-height: 1.75rem;
+  --text-2xl--letter-spacing: -0.018em;
+  --text-3xl: 1.75rem;
+  --text-3xl--line-height: 2.125rem;
+  --text-3xl--letter-spacing: -0.021em;
+  --text-4xl: 2.25rem;
+  --text-4xl--line-height: 2.625rem;
+  --text-4xl--letter-spacing: -0.024em;
+  --text-5xl: 2.875rem;
+  --text-5xl--line-height: 3.125rem;
+  --text-5xl--letter-spacing: -0.028em;
+
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.375rem;
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.625rem;
+  --radius-3xl: 0.75rem;
 }
 
 * {
@@ -92,13 +148,10 @@ html {
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family:
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-optical-sizing: auto;
 }
 
 button,
@@ -108,8 +161,15 @@ textarea {
   font: inherit;
 }
 
+/* Figures line up in prices, totals, and tables. */
+table,
+data,
+output {
+  font-variant-numeric: tabular-nums;
+}
+
 :focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -124,15 +184,44 @@ textarea {
   padding-inline: var(--page-gutter);
 }
 
-/* Warm sand fading into the page, with a soft green glow at the top right. */
-.home-hero {
-  background:
-    radial-gradient(
-      56rem 28rem at 100% 0%,
-      color-mix(in oklab, var(--brand-soft) 90%, transparent),
-      transparent 70%
-    ),
-    linear-gradient(180deg, var(--sand) 0%, var(--background) 100%);
+/* A select's own quiet chevron, in place of the browser's arrow. */
+.select-chevron {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%236b6a66' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 0.625rem center;
+  background-repeat: no-repeat;
+  background-size: 1rem;
+  padding-right: 2.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .select-chevron {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23a3a29d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  }
+}
+
+/*
+ * A list of cards drawn as one panel, with a hairline between rows, as in
+ * the order and payout lists: put it on the <ul> whose items hold a Card.
+ */
+@utility card-list {
+  display: grid;
+  gap: 0;
+  & > li > * {
+    border-radius: 0;
+    padding-block: 1rem;
+  }
+  & > li + li > * {
+    border-top-width: 0;
+  }
+  & > li:first-child > * {
+    border-top-left-radius: var(--radius-xl);
+    border-top-right-radius: var(--radius-xl);
+  }
+  & > li:last-child > * {
+    border-bottom-left-radius: var(--radius-xl);
+    border-bottom-right-radius: var(--radius-xl);
+  }
 }
 
 /* A row that scrolls sideways by touch, without a bar under it. */
@@ -143,29 +232,34 @@ textarea {
   }
 }
 
+.policy-markdown {
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
 .policy-markdown > * + * {
   margin-top: 1rem;
 }
 .policy-markdown :is(h2, h3, h4, h5, h6) {
   font-weight: 600;
-  margin-top: 1.5rem;
+  letter-spacing: -0.014em;
+  margin-top: 2rem;
 }
 .policy-markdown h2 {
-  font-size: 1.5rem;
+  font-size: 1.25rem;
 }
 .policy-markdown h3 {
-  font-size: 1.25rem;
+  font-size: 1.0625rem;
 }
 .policy-markdown ul {
   list-style: disc;
-  padding-left: 1.5rem;
+  padding-left: 1.25rem;
 }
 .policy-markdown ol {
   list-style: decimal;
-  padding-left: 1.5rem;
+  padding-left: 1.25rem;
 }
 .policy-markdown li + li {
-  margin-top: 0.5rem;
+  margin-top: 0.375rem;
 }
 .policy-markdown a {
   color: var(--brand-strong);
@@ -173,14 +267,15 @@ textarea {
   text-underline-offset: 3px;
 }
 .policy-markdown blockquote {
-  border-left: 3px solid var(--border);
+  border-left: 2px solid var(--border-strong);
   padding-left: 1rem;
+  color: var(--muted);
 }
 .policy-markdown pre {
   overflow-x: auto;
   background: var(--surface-subtle);
   padding: 1rem;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
 }
 .policy-markdown code {
   white-space: pre-wrap;
@@ -193,15 +288,17 @@ textarea {
   top: 0.75rem;
   left: 0.75rem;
   translate: 0 -200%;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--foreground);
-  padding: 0.65rem 1rem;
-  box-shadow: var(--shadow-card);
+  padding: 0.5rem 0.875rem;
 }
 
+/* The shadow only once it shows: hidden above the page, it would still
+   cast a faint line along the top. */
 .skip-link:focus {
   translate: 0;
+  box-shadow: var(--shadow-raised);
 }
 
 @media (prefers-reduced-motion: reduce) {

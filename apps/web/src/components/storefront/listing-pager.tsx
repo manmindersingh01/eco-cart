@@ -19,7 +19,7 @@ export function ListingPager({
   return (
     <nav
       aria-label="More products"
-      className="flex flex-wrap items-center justify-center gap-3"
+      className="flex flex-wrap items-center justify-center gap-2 border-t pt-8"
     >
       {query.cursor ? (
         <LinkButton href={listingHref(path, query, {})} variant="secondary">
@@ -27,7 +27,10 @@ export function ListingPager({
         </LinkButton>
       ) : null}
       {nextCursor ? (
-        <LinkButton href={listingHref(path, query, { cursor: nextCursor })}>
+        <LinkButton
+          href={listingHref(path, query, { cursor: nextCursor })}
+          variant="secondary"
+        >
           Next page
         </LinkButton>
       ) : null}

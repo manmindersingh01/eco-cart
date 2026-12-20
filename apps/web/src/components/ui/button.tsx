@@ -5,15 +5,16 @@ import { cx } from '@/lib/classes'
 
 type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'quiet'
 
+// 44px tall for a finger, 36px for a mouse.
 const base =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-55'
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-1.5 text-sm font-medium transition-colors pointer-fine:min-h-9 pointer-fine:px-3.5 disabled:cursor-not-allowed disabled:opacity-50'
 
 const variants: Record<ButtonVariant, string> = {
   primary: 'bg-brand text-white hover:bg-brand-strong dark:text-background',
   secondary:
-    'border bg-surface text-foreground hover:border-brand hover:text-brand-strong',
-  danger: 'bg-danger text-white hover:brightness-90 dark:text-background',
-  quiet: 'text-brand-strong hover:bg-brand-soft',
+    'border border-border-strong bg-surface text-foreground hover:bg-surface-subtle',
+  danger: 'bg-danger text-white hover:brightness-95 dark:text-background',
+  quiet: 'text-foreground hover:bg-surface-subtle',
 }
 
 /** A button's look, for a plain link such as a jump to a section. */
@@ -46,7 +47,12 @@ export function Button({
 type IconButtonProps = ButtonProps & { 'aria-label': string }
 
 export function IconButton({ className, ...props }: IconButtonProps) {
-  return <Button className={cx('size-11 shrink-0 p-0', className)} {...props} />
+  return (
+    <Button
+      className={cx('size-11 shrink-0 p-0 pointer-fine:size-9', className)}
+      {...props}
+    />
+  )
 }
 
 // Generic like Link itself, so a dynamic address such as

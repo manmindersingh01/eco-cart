@@ -52,7 +52,7 @@ export function CartLink() {
     <Link
       href="/cart"
       aria-label={label}
-      className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-lg border bg-surface text-foreground hover:border-brand hover:text-brand-strong"
+      className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-surface-subtle pointer-fine:size-9"
     >
       <svg
         aria-hidden="true"
@@ -60,7 +60,7 @@ export function CartLink() {
         className="size-5"
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       >
@@ -71,7 +71,7 @@ export function CartLink() {
       {count ? (
         <span
           aria-hidden="true"
-          className="absolute -top-1.5 -right-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1 text-xs font-semibold text-white"
+          className="absolute top-0.5 right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[0.625rem] leading-none font-semibold text-white tabular-nums dark:text-background"
         >
           {count > 99 ? '99+' : count}
         </span>

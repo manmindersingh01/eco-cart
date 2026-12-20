@@ -5,9 +5,16 @@ type Tone = 'neutral' | 'success' | 'warning' | 'danger'
 
 const tones: Record<Tone, string> = {
   neutral: 'border-border bg-surface-subtle text-foreground',
-  success: 'border-success/35 bg-success-soft text-success',
-  warning: 'border-warning/35 bg-warning-soft text-warning',
-  danger: 'border-danger/35 bg-danger-soft text-danger',
+  success: 'border-success/20 bg-success-soft text-success',
+  warning: 'border-warning/20 bg-warning-soft text-warning',
+  danger: 'border-danger/20 bg-danger-soft text-danger',
+}
+
+const badgeTones: Record<Tone, string> = {
+  neutral: 'bg-surface-subtle text-muted ring-border',
+  success: 'bg-success-soft text-success ring-success/15',
+  warning: 'bg-warning-soft text-warning ring-warning/15',
+  danger: 'bg-danger-soft text-danger ring-danger/15',
 }
 
 export function Card({
@@ -24,8 +31,8 @@ export function Card({
   return (
     <div
       className={cx(
-        'rounded-xl border bg-surface shadow-[var(--shadow-card)]',
-        flush ? 'overflow-hidden' : 'p-5',
+        'rounded-xl border bg-surface',
+        flush ? 'overflow-hidden' : 'p-5 sm:p-6',
         className,
       )}
       {...props}
@@ -42,8 +49,8 @@ export function StatusBadge({
     <span
       className={cx(
         // w-fit: a badge in a grid cell would otherwise stretch to the cell.
-        'inline-flex w-fit items-center rounded-full border px-2.5 py-1 text-xs font-semibold',
-        tones[tone],
+        'inline-flex w-fit items-center rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset',
+        badgeTones[tone],
         className,
       )}
       {...props}
@@ -66,11 +73,17 @@ export function Notice({
     <div
       role={tone === 'danger' ? 'alert' : 'status'}
       aria-live={live}
-      className={cx('rounded-lg border p-4 text-sm', tones[tone], className)}
+      className={cx(
+        'rounded-lg border px-4 py-3 text-sm',
+        tones[tone],
+        className,
+      )}
       {...props}
     >
-      {title ? <p className="font-semibold">{title}</p> : null}
-      {children ? <div className={cx(title && 'mt-1')}>{children}</div> : null}
+      {title ? <p className="font-medium">{title}</p> : null}
+      {children ? (
+        <div className={cx(title && 'mt-0.5 opacity-90')}>{children}</div>
+      ) : null}
     </div>
   )
 }
@@ -85,10 +98,12 @@ export function EmptyState({
   action?: ReactNode
 }) {
   return (
-    <div className="rounded-xl border border-dashed bg-surface p-8 text-center">
+    <div className="rounded-xl border bg-surface px-6 py-12 text-center sm:py-16">
       <h2 className="text-lg font-semibold">{title}</h2>
-      <p className="mx-auto mt-2 max-w-lg text-sm text-muted">{description}</p>
-      {action ? <div className="mt-5 flex justify-center">{action}</div> : null}
+      <p className="mx-auto mt-1.5 max-w-md text-sm text-muted">
+        {description}
+      </p>
+      {action ? <div className="mt-6 flex justify-center">{action}</div> : null}
     </div>
   )
 }
@@ -100,7 +115,7 @@ export function Skeleton({
   return (
     <div
       aria-hidden="true"
-      className={cx('animate-pulse rounded-md bg-border', className)}
+      className={cx('animate-pulse rounded-md bg-border/70', className)}
       {...props}
     />
   )

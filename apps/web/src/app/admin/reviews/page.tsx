@@ -74,7 +74,7 @@ async function Reviews({ searchParams }: PageProps<'/admin/reviews'>) {
         <>
           <section aria-label="Moderation list" className="grid gap-3">
             {page.items.length ? (
-              <ul className="grid gap-4">
+              <ul className="card-list">
                 {page.items.map((review) => (
                   <li key={review.id} data-review-id={review.id}>
                     <Card className="grid min-w-0 gap-4">

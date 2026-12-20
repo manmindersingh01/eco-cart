@@ -21,7 +21,10 @@ export const instant = false
 
 export default function ReturnsPage(props: PageProps<'/account/returns'>) {
   return (
-    <main id="main-content" className="page-container flex-1 py-8 sm:py-10">
+    <main
+      id="main-content"
+      className="page-container flex-1 pt-8 pb-20 sm:pt-10 sm:pb-28"
+    >
       <div className="grid gap-6">
         <h1 className="text-2xl font-semibold">Your returns</h1>
         <AccountNav current="/account/returns" />
@@ -75,7 +78,7 @@ async function Returns({ searchParams }: PageProps<'/account/returns'>) {
     )
   return (
     <div className="grid gap-4">
-      <ul className="grid gap-3">
+      <ul className="card-list">
         {page.items.map((item) => (
           <li key={item.id}>
             <Card className="flex items-start gap-3">

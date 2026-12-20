@@ -11,6 +11,9 @@ export * from './urls.ts'
 export * from './spreadsheets.ts'
 export * from './videos.ts'
 
+// Real product photos for example listings (the seed and the demo).
+export { readExamplePhoto } from '../db/example-photos.ts'
+
 // AI client test server (backend spec step 17).
 export * from './ai.ts'
 

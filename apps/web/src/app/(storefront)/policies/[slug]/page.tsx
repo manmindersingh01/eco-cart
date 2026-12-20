@@ -23,7 +23,10 @@ export async function generateMetadata({
 
 export default function PolicyPage(props: PageProps<'/policies/[slug]'>) {
   return (
-    <main id="main-content" className="page-container flex-1 py-8 sm:py-10">
+    <main
+      id="main-content"
+      className="page-container flex-1 pt-8 pb-20 sm:pt-10 sm:pb-28"
+    >
       <Suspense fallback={<ContentLoading />}>
         <PolicyContent {...props} />
       </Suspense>
@@ -41,7 +44,7 @@ async function PolicyContent({ params }: PageProps<'/policies/[slug]'>) {
   }
   return (
     <article className="mx-auto grid max-w-3xl gap-6">
-      <h1 className="text-3xl font-semibold tracking-tight">{page.title}</h1>
+      <h1 className="text-3xl font-semibold">{page.title}</h1>
       <p className="text-sm text-muted">
         Last updated: {formatIndianDate(page.updatedAt, { includeTime: true })}
       </p>

@@ -33,7 +33,10 @@ export async function generateMetadata({
 
 export default function CategoryPage(props: PageProps<'/categories/[slug]'>) {
   return (
-    <main id="main-content" className="page-container flex-1 py-8 sm:py-10">
+    <main
+      id="main-content"
+      className="page-container flex-1 pt-8 pb-20 sm:pt-10 sm:pb-28"
+    >
       {/* The address and its query are read per request, inside the boundary;
           the products come from the cached storefront read. */}
       <Suspense fallback={<ContentLoading />}>
@@ -77,20 +80,18 @@ async function CategoryContent({
   const { category } = page
 
   return (
-    <div className="grid gap-6">
-      <Breadcrumbs trail={category.breadcrumbs} currentId={category.id} />
+    <div className="grid gap-8">
       <div>
-        <h1 className="text-3xl font-semibold tracking-tight">
-          {category.name}
-        </h1>
+        <Breadcrumbs trail={category.breadcrumbs} currentId={category.id} />
+        <h1 className="mt-4 text-3xl font-semibold">{category.name}</h1>
         {category.children.length ? (
-          <nav aria-label={`Inside ${category.name}`} className="mt-4">
-            <ul className="flex flex-wrap gap-2">
+          <nav aria-label={`Inside ${category.name}`} className="mt-3">
+            <ul className="flex flex-wrap gap-x-6 gap-y-1">
               {category.children.map((child) => (
                 <li key={child.id}>
                   <Link
                     href={`/categories/${child.slug}`}
-                    className="inline-flex min-h-11 items-center rounded-full border bg-surface px-4 text-sm font-medium hover:border-brand hover:text-brand-strong"
+                    className="inline-flex min-h-10 items-center text-sm text-muted transition-colors hover:text-foreground pointer-fine:min-h-8"
                   >
                     {child.name}
                   </Link>

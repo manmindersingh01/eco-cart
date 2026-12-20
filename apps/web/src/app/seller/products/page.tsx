@@ -142,10 +142,10 @@ export default async function SellerProductsPage({
                 <Link
                   href={productListHref(filter.status)}
                   aria-current={active ? 'page' : undefined}
-                  className={`inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-semibold ${
+                  className={`inline-flex min-h-11 items-center rounded-lg border px-3.5 text-sm transition-colors pointer-fine:min-h-9 ${
                     active
-                      ? 'border-brand bg-brand text-white'
-                      : 'bg-surface hover:border-brand hover:text-brand-strong'
+                      ? 'border-foreground bg-foreground font-medium text-background'
+                      : 'border-border-strong bg-surface text-muted hover:text-foreground'
                   }`}
                 >
                   {filter.label}

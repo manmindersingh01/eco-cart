@@ -17,7 +17,7 @@ export function ProductGrid({
   priority?: number
 }) {
   return (
-    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-6">
+    <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-10 lg:grid-cols-4 xl:grid-cols-6">
       {products.map((product, index) => (
         <li key={product.id} className="min-w-0">
           <ProductCard product={product} priority={index < priority} />
@@ -41,42 +41,52 @@ export function ProductCard({
     ? discountPercent(product.minPricePaise, product.minMrpPaise)
     : null
   return (
-    <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border bg-surface transition-[border-color,box-shadow] focus-within:border-brand hover:border-brand hover:shadow-[var(--shadow-card)]">
-      <div className="relative aspect-square overflow-hidden bg-surface-subtle">
+    // No frame: the photo and a few lines of text, with the whole card one
+    // link. Keyboard focus rings the photo, as hover zooms it.
+    <article className="group relative flex h-full flex-col">
+      <div className="relative aspect-square overflow-hidden rounded-xl bg-surface-subtle group-focus-within:outline-2 group-focus-within:outline-offset-2 group-focus-within:outline-focus">
         {product.image ? (
           <ProductPhoto
             image={product.image}
             sizes="(min-width: 1280px) 16vw, (min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
             priority={priority}
-            className="transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+            className="transition-transform duration-700 ease-out group-hover:scale-[1.03]"
           />
         ) : (
           <NoPhoto />
         )}
         {product.inStock ? null : (
-          <span className="absolute top-2 left-2 rounded-full border border-danger/35 bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger">
+          <span className="absolute top-2 left-2 rounded-md bg-surface/95 px-2 py-0.5 text-xs font-medium text-foreground">
             Out of stock
           </span>
         )}
       </div>
-      <div className="flex flex-1 flex-col gap-1.5 p-3 sm:p-4">
+      <div className="flex flex-1 flex-col pt-3">
         {product.brand ? (
-          <p className="truncate text-xs font-medium text-muted">
-            {product.brand.name}
-          </p>
+          <p className="truncate text-xs text-muted">{product.brand.name}</p>
         ) : null}
-        <h3 className="line-clamp-2 text-sm font-semibold">
+        <h3 className="mt-0.5 line-clamp-2 text-sm leading-snug">
           <Link
             href={`/products/${product.slug}`}
-            className="rounded-sm after:absolute after:inset-0 focus-visible:outline-none"
+            className="after:absolute after:inset-0 focus-visible:outline-none"
           >
             {product.title}
           </Link>
         </h3>
-        <Rating average={product.ratingAvg} count={product.ratingCount} />
-        <p className="mt-auto flex flex-wrap items-baseline gap-x-2 pt-1">
-          <span className="font-semibold">
-            {singlePrice ? null : <span className="text-sm">From </span>}
+        {/* Stars only once there are reviews: a line saying there are
+            none would repeat on most cards. */}
+        {product.ratingCount > 0 ? (
+          <Rating
+            average={product.ratingAvg}
+            count={product.ratingCount}
+            className="mt-1"
+          />
+        ) : null}
+        <p className="mt-auto flex flex-wrap items-baseline gap-x-1.5 pt-2 tabular-nums">
+          <span className="text-sm font-semibold">
+            {singlePrice ? null : (
+              <span className="font-normal text-muted">From </span>
+            )}
             {formatPrice(product.minPricePaise)}
           </span>
           {discount ? (
@@ -85,7 +95,7 @@ export function ProductCard({
                 <span className="sr-only">MRP </span>
                 {formatPrice(product.minMrpPaise)}
               </s>
-              <span className="text-xs font-semibold text-success">
+              <span className="text-xs font-medium text-success">
                 {discount}% off
               </span>
             </>
@@ -116,10 +126,10 @@ export function Rating({
   }
   return (
     <p className={`flex items-center gap-1 text-xs ${className ?? ''}`}>
-      <span aria-hidden="true" className="text-warning">
+      <span aria-hidden="true" className="text-foreground">
         ★
       </span>
-      <span className="font-semibold">
+      <span className="font-medium">
         <span className="sr-only">Rated </span>
         {formatRating(average)}
         <span className="sr-only"> out of 5</span>

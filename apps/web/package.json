@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@ecokart/core": "workspace:*",
-    "@fontsource-variable/fraunces": "catalog:",
+    "@fontsource-variable/inter": "catalog:",
     "better-auth": "catalog:",
     "next": "catalog:",
     "react": "catalog:",

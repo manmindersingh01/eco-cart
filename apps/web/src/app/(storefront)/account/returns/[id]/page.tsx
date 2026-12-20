@@ -21,7 +21,10 @@ export const metadata: Metadata = {
 export const instant = false
 export default function ReturnPage(props: PageProps<'/account/returns/[id]'>) {
   return (
-    <main id="main-content" className="page-container flex-1 py-8 sm:py-10">
+    <main
+      id="main-content"
+      className="page-container flex-1 pt-8 pb-20 sm:pt-10 sm:pb-28"
+    >
       <Suspense fallback={<ContentLoading />}>
         <Return {...props} />
       </Suspense>

@@ -867,7 +867,8 @@ Had the title said "toy gun" while "gun" is a prohibited term, the review would 
     - a seller (the web app without full access) can add a review only as an undecided, unscreened one, and change one only to withdraw their own open review;
     - a review's decision can also be `withdrawn`;
     - a database trigger refuses, for the web app without full access, any change that approves or rejects a product, or sets its GST rate or publication time, so a missed permission check in the code can never let a seller approve their own listing.
-14. **Example approved products in `pnpm db:seed`:** two listings for each example seller, each with variants and a generated photo, created, submitted, screened, and approved through the same services.
+14. **Example approved products in `pnpm db:seed`:** two listings for each example seller, each with variants and a real product photo, created, submitted, screened, and approved through the same services.
+    The photos are free Unsplash photos kept in `packages/core/src/db/example-photos/`, whose README says where each came from; `pnpm demo:flow` uses the lunch box photo from the same folder.
     The seed runs the photo and screening jobs itself as the worker's database user, so it works without the worker running.
 
 ### Smaller decisions made in this step
@@ -1774,3 +1775,4 @@ Shiprocket can also send the buyer its own SMS and WhatsApp updates; if they are
   The design doc was updated in the same change (sections 5.5, 5.7, 5.13, 6.2, 6.4, and 11).
 - 20 December 2026: Dispatch deadlines with automatic cancelling of late lines, and cancelling an order until the courier collects it, at the project lead's request; step 21 items 5 and 6.
   The design doc was updated in the same change (sections 5.7, 5.13, 6.4, and 11).
+- 20 December 2026: The example products in `pnpm db:seed` and `pnpm demo:flow` use real product photos (free Unsplash photos in `packages/core/src/db/example-photos/`) in place of generated colour squares, at the project lead's request, so local screens look like a real shop.

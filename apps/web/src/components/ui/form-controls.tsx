@@ -10,8 +10,9 @@ import type {
 import { cloneElement } from 'react'
 import { cx } from '@/lib/classes'
 
+// 16px text on touch screens: a phone zooms into any smaller field.
 const control =
-  'min-h-11 w-full rounded-lg border bg-surface px-3 py-2 text-foreground shadow-sm placeholder:text-muted/75 disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-70 aria-invalid:border-danger'
+  'min-h-11 w-full rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-sm text-foreground transition-colors placeholder:text-muted/70 hover:border-muted/60 pointer-coarse:text-[16px] pointer-fine:min-h-9 disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-70 aria-invalid:border-danger'
 
 type FieldProps = {
   label: string
@@ -52,13 +53,13 @@ export function Field({
     // content-start: beside a taller field in the same row, the extra
     // height goes below the hint instead of stretching the control.
     <div className={cx('grid content-start gap-1.5', className)}>
-      <label htmlFor={htmlFor} className="text-sm font-medium">
+      <label htmlFor={htmlFor} className="text-sm font-medium text-foreground">
         {label}
         {required ? <span aria-hidden="true"> *</span> : null}
       </label>
       {controlElement}
       {hint && !error ? (
-        <p id={`${htmlFor}-hint`} className="text-sm text-muted">
+        <p id={`${htmlFor}-hint`} className="text-xs text-muted">
           {hint}
         </p>
       ) : null}
@@ -72,7 +73,7 @@ export function FieldError({
   ...props
 }: React.HTMLAttributes<HTMLParagraphElement>) {
   return (
-    <p className="text-sm font-medium text-danger" {...props}>
+    <p className="text-xs font-medium text-danger" {...props}>
       {children}
     </p>
   )
@@ -98,7 +99,9 @@ export function Select({
   className,
   ...props
 }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={cx(control, className)} {...props} />
+  return (
+    <select className={cx(control, 'select-chevron', className)} {...props} />
+  )
 }
 
 export function Checkbox({
@@ -109,7 +112,7 @@ export function Checkbox({
     <input
       type="checkbox"
       className={cx(
-        'size-5 shrink-0 rounded border accent-brand disabled:cursor-not-allowed disabled:opacity-55',
+        'size-5 shrink-0 rounded border accent-brand pointer-fine:size-4 disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}

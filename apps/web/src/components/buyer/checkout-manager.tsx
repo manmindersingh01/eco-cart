@@ -345,7 +345,9 @@ function ChoiceCard({
     <label
       className={cx(
         'flex cursor-pointer items-start gap-3 rounded-xl border bg-surface p-4 has-focus-visible:outline-2 has-focus-visible:outline-brand',
-        checked ? 'border-brand ring-1 ring-brand' : 'hover:border-brand/60',
+        checked
+          ? 'border-foreground ring-1 ring-foreground'
+          : 'hover:border-border-strong',
         disabled && 'cursor-not-allowed opacity-70',
       )}
     >

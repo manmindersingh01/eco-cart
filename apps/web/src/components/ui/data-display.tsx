@@ -24,7 +24,12 @@ export function DataTable({
 }: TableHTMLAttributes<HTMLTableElement>) {
   return (
     <table
-      className={cx('w-full border-collapse text-left text-sm', className)}
+      className={cx(
+        // One header style for every table: small muted labels on a
+        // hairline, whatever classes a page gives its own cells.
+        'w-full border-collapse text-left text-sm [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted [&_thead]:border-b [&_thead]:bg-surface-subtle/60',
+        className,
+      )}
       {...props}
     />
   )
@@ -77,10 +82,10 @@ export function Detail({
   const missing = value.trim() === ''
   return (
     <div className="min-w-0">
-      <dt className="text-sm text-muted">{label}</dt>
+      <dt className="text-xs text-muted">{label}</dt>
       <dd
         className={cx(
-          'mt-1',
+          'mt-1 text-sm',
           missing
             ? 'text-muted'
             : cx('font-medium', code ? 'whitespace-nowrap' : 'break-words'),

@@ -67,7 +67,7 @@ async function Returns({ searchParams }: PageProps<'/admin/returns'>) {
                 <Link
                   href={listHref(value)}
                   aria-current={(status ?? '') === value ? 'page' : undefined}
-                  className={`inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-semibold ${(status ?? '') === value ? 'border-brand bg-brand text-white dark:text-background' : 'bg-surface hover:border-brand hover:text-brand-strong'}`}
+                  className={`inline-flex min-h-11 items-center rounded-lg border px-3.5 text-sm transition-colors pointer-fine:min-h-9 ${(status ?? '') === value ? 'border-foreground bg-foreground font-medium text-background' : 'border-border-strong bg-surface text-muted hover:text-foreground'}`}
                 >
                   {label}
                 </Link>
@@ -100,7 +100,7 @@ async function Returns({ searchParams }: PageProps<'/admin/returns'>) {
         />
       ) : (
         <>
-          <ul className="grid gap-3">
+          <ul className="card-list">
             {page.items.map((item) => (
               <li key={item.id}>
                 <Card className="flex items-start gap-3">
