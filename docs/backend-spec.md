@@ -342,8 +342,8 @@ Status: Done (5 October 2026).
 Administrators can read and change the platform settings listed in design doc section 5.13, every change is checked and audited, and later steps read each setting with its correct type.
 Commercial values that only the client can decide are never invented by the code.
 
-For example, the client decides on a 10% commission.
-An administrator saves `commission_bps` as `1000`, the change appears in `audit_logs` with the old and new value, and from then on checkout reads `1000` for every seller without their own rate.
+The platform share defaults to 10% (`commission_bps` of `1000`) and the seller share is the remainder.
+Checkout uses the global rate for every seller and keeps the rate already frozen on past orders.
 
 ### What gets built
 
@@ -351,7 +351,8 @@ An administrator saves `commission_bps` as `1000`, the change appears in `audit_
 
    | Key | Value | Default |
    | --- | --- | --- |
-   | `commission_bps` | Whole number from 0 to 10000 (basis points, so 10% is `1000`) | None: the client decides |
+   | `commission_bps` | Whole number from 0 to 10000 (basis points, so 10% is `1000`) | 1000 |
+   | `payout_interval_days` | 1, 5 or 7 days between planned payout batches | 5 days |
    | `delivery_charge_paise` | Whole number of paise, 0 or more | None: the client decides |
    | `free_delivery_threshold_paise` | Whole number of paise, 0 or more; orders at or above it ship free | None: the client decides |
    | `cod_enabled` | Yes or no | Yes, because the quotation offers cash on delivery |
@@ -367,9 +368,15 @@ An administrator saves `commission_bps` as `1000`, the change appears in `audit_
    A saved value is checked against its rule again when read, so a hand-edited row cannot slip a bad value into checkout.
 3. **Changing a setting** (`updateSetting`) is for administrators, and for trusted system work such as the seed, checked in the service itself.
    The new value is checked against its rule, saved, and written to `audit_logs` (action `settings.update`, with the old and new value) in one transaction.
+   For Step 5 task 04, administrators propose the split and cadence together at `POST /api/admin/settings/payment-change`.
+   The service queues a six-digit code to the administrator's verified email and binds it to the account, exact proposal and current settings revision.
+   `POST /api/admin/settings/payment-change/confirm` applies the proposal and writes the audit entries in one transaction.
+   A code expires after ten minutes and is cleared after success or five failed attempts.
+   A new request replaces that administrator's previous proposal, and requests are limited to three per ten-minute window.
+   A proposal becomes stale when another administrator changes either setting.
 4. **Administrator API:**
    - `GET /api/admin/settings` lists every setting with its value, whether that value is saved, a default, or missing, a plain-language description, and who changed it last and when.
-   - `PUT /api/admin/settings/{key}` with `{ "value": ... }` saves one setting and returns it.
+   - `PUT /api/admin/settings/{key}` with `{ "value": ... }` saves one ordinary setting and returns it. Payment settings require the email confirmation flow.
    - Signed out gets 401, a buyer or seller gets 403, an unknown key gets 404, a body that is not JSON or has no `value` gets 400, and a value that breaks the rule gets 400 with the reason.
 5. **Shared errors for every API** in `packages/core/src/errors.ts`, turned into HTTP answers in one place in the web app (`handleErrors`), so every later route answers the same way: `NotSignedInError` (401), `ForbiddenError` (403), `NotFoundError` (404), `ValidationError` (400, with the list of reasons), and `NotConfiguredError` (503, because only an administrator can fix it).
    Step 4 adds `ConflictError` (409).
@@ -404,7 +411,7 @@ An administrator saves `commission_bps` as `1000`, the change appears in `audit_
 
 ### Open points found in this step
 
-- The client needs to send the commission rate, the delivery charge and free-delivery threshold, the prohibited-items list (due 6 October), and the company and grievance officer details (due 12 October).
+- The client needs to send the delivery charge and free-delivery threshold, the prohibited-items list (due 6 October), and the company and grievance officer details (due 12 October).
 - The AI daily limits of 2000 for the platform and 100 per seller are starting points to confirm with the client.
 
 ## Step 4: Seller accounts
@@ -432,7 +439,7 @@ If Ravi also has the buyer role, he keeps shopping; a seller-only login is also 
    pending -> suspended -> pending (reinstated before it was ever approved)
    ```
 
-   - **Create** (administrators): owner email, name, and optional Indian mobile (not used by another account); display name, legal name, address, support email and phone, invoice prefix; and, optionally, GSTIN, PAN, and a commission rate that overrides the platform one.
+   - **Create** (administrators): owner email, name, and optional Indian mobile (not used by another account); display name, legal name, address, support email and phone, invoice prefix; and, optionally, GSTIN and PAN.
      Creating answers 201.
      It creates the owner's Better Auth account with the role `seller` and the `sellers` row with status `pending`.
      If the business row cannot be saved, the new account is removed again, so there is never a seller account without a business.
@@ -449,7 +456,7 @@ If Ravi also has the buyer role, he keeps shopping; a seller-only login is also 
      An empty change answers 400.
    - **Edit own contacts** (the seller): display name, support email, and support phone only.
      Legal and tax details stay with administrators, because they print on invoices.
-2. **Checks on every detail:** GSTIN and PAN formats, the PAN inside the GSTIN, the GSTIN's first two digits matching the state of the address, PIN code, phone numbers, a unique invoice prefix of 1 to 4 capital letters or digits (6 until step 14), and a commission between 0% and 100%.
+2. **Checks on every detail:** GSTIN and PAN formats, the PAN inside the GSTIN, the GSTIN's first two digits matching the state of the address, PIN code, phone numbers, and a unique invoice prefix of 1 to 4 capital letters or digits (6 until step 14).
 3. **A seller's web address name (slug)** is made from the display name, for example `green-basket`, with `-2`, `-3` added if it is taken.
    "&" becomes "and", the slug is cut at 60 characters, and a name with no Latin letters or digits becomes `seller`.
    It does not change when the display name changes, so links keep working.
@@ -1686,6 +1693,9 @@ Cancelled and completed orders retain existing responses. They are excluded from
 The admin list can filter by acknowledgement and seller on the same seller group.
 
 ## Change log
+
+- Step 5 task 04 adds email confirmation for the global payment split and payout cadence and ends seller-specific rates on new orders.
+  Existing global settings and historical order amounts are preserved.
 
 - 20 December 2026: Added the seller acknowledgement plan for Step 5 task 03.
 

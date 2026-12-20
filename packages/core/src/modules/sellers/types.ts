@@ -9,7 +9,6 @@ import {
   stateCode,
   strictObject,
   text,
-  wholeNumber,
 } from '../../lib/validation.ts'
 
 /** `rejected` is an application an administrator turned down (design doc 5.4). */
@@ -32,8 +31,8 @@ export const businessDetails = strictObject({
   invoicePrefix: z
     .string()
     .regex(/^[A-Z0-9]{1,4}$/, 'must be 1 to 4 capital letters or digits'),
-  // Null uses the platform commission from settings.
-  commissionBps: wholeNumber(0, 10_000).nullable(),
+  // Accept null in older clients' payloads. Checkout always uses the global rate.
+  commissionBps: z.null('is set centrally in platform settings').optional(),
 })
 export type BusinessDetails = z.infer<typeof businessDetails>
 
@@ -42,7 +41,6 @@ export const newSeller = businessDetails.extend({
   // needs them, and the platform commission applies without a rate.
   gstin: gstin.nullable().default(null),
   pan: pan.nullable().default(null),
-  commissionBps: wholeNumber(0, 10_000).nullable().default(null),
   owner: strictObject({
     email,
     name: text(100),
@@ -66,8 +64,7 @@ export const applicationRejection = strictObject({ reason: text(500) })
 /**
  * What a buyer sends to apply to sell. The invoice prefix is chosen for
  * them when they leave it out, and an administrator can change it until
- * the first invoice; the commission is the platform's until an
- * administrator sets one.
+ * the first invoice.
  */
 export const sellerApplication = businessDetails
   .omit({ commissionBps: true })

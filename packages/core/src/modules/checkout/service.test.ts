@@ -333,7 +333,7 @@ describe('cash on delivery', () => {
     })
   })
 
-  test('splits a coupon over the lines and freezes tax and commission after it', async () => {
+  test('freezes tax and global commission for each seller after the coupon', async () => {
     const buyer = await newBuyer()
     const coupon = await createTestCoupon(owner, adminId, {
       discountValue: 1_000,
@@ -379,7 +379,7 @@ describe('cash on delivery', () => {
         lines.map((line) => [line.commissionBps, line.commissionPaise]),
       ).toEqual([
         [1_000, 3_000],
-        [500, 750],
+        [1_000, 1_500],
       ])
       const [used] = await owner
         .select({ usedCount: coupons.usedCount })

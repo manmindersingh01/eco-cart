@@ -351,6 +351,13 @@
       "when": 1797753436222,
       "tag": "0049_order_acknowledgements",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797803877585,
+      "tag": "0050_payment_setting_changes",
+      "breakpoints": true
     }
   ]
 }

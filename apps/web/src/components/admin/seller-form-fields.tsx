@@ -182,9 +182,7 @@ export function SellerBusinessFields({
       </fieldset>
 
       <fieldset className="grid gap-4 border-t pt-6 sm:grid-cols-2">
-        <legend className="mb-3 font-semibold sm:col-span-2">
-          {application ? 'Invoicing' : 'Invoicing and commission'}
-        </legend>
+        <legend className="mb-3 font-semibold sm:col-span-2">Invoicing</legend>
         <Field
           label="Invoice prefix"
           htmlFor="seller-invoice-prefix"
@@ -203,24 +201,6 @@ export function SellerBusinessFields({
             disabled={disabled}
           />
         </Field>
-        {!application ? (
-          <Field
-            label="Seller commission percentage"
-            htmlFor="seller-commission"
-            hint="Leave blank to use the platform commission."
-            error={error('commissionBps')}
-          >
-            <Input
-              value={values.commissionPercent}
-              onChange={(event) =>
-                onChange('commissionPercent', event.target.value)
-              }
-              inputMode="decimal"
-              placeholder="10"
-              disabled={disabled}
-            />
-          </Field>
-        ) : null}
       </fieldset>
     </div>
   )

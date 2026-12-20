@@ -70,8 +70,14 @@ export type CompanyDetails = z.output<typeof companyDetails>
 const definitions = {
   commission_bps: define({
     description:
-      'Commission EcoKart keeps from each sale, in basis points (1000 is 10%). A seller with their own rate uses that instead.',
+      'Share EcoKart keeps from each seller’s post-discount sale (1000 basis points is 10%).',
     schema: wholeNumber(0, 10_000),
+    default: 1000,
+  }),
+  payout_interval_days: define({
+    description: 'Number of days between planned seller payout batches.',
+    schema: z.literal([1, 5, 7]),
+    default: 5,
   }),
   delivery_charge_paise: define({
     description: 'Flat delivery charge per order, in paise (4900 is ₹49).',

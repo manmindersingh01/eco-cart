@@ -20,11 +20,10 @@ const values: SellerFormValues = {
   supportEmail: 'care@example.test',
   supportPhone: '+919812345678',
   invoicePrefix: 'GREEN',
-  commissionPercent: '',
 }
 
 describe('seller form serialization', () => {
-  test('sends optional tax, owner phone, and commission values as null', () => {
+  test('sends optional tax and owner phone values as null', () => {
     expect(serialiseNewSeller(values)).toEqual({
       ok: true,
       value: {
@@ -44,19 +43,7 @@ describe('seller form serialization', () => {
         supportEmail: 'care@example.test',
         supportPhone: '+919812345678',
         invoicePrefix: 'GREEN',
-        commissionBps: null,
       },
-    })
-  })
-
-  test('converts a seller commission percentage to basis points', () => {
-    const result = serialiseNewSeller({
-      ...values,
-      commissionPercent: '8.25',
-    })
-    expect(result).toMatchObject({
-      ok: true,
-      value: { commissionBps: 825 },
     })
   })
 })

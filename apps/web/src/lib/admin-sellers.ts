@@ -1,5 +1,3 @@
-import { parsePercentToBasisPoints } from './admin-settings'
-
 export type SellerStatus = 'pending' | 'approved' | 'suspended' | 'rejected'
 
 export type SellerSummary = {
@@ -29,7 +27,6 @@ export type SellerDetail = {
   supportEmail: string
   supportPhone: string
   invoicePrefix: string
-  commissionBps: number | null
   approvedAt: string | null
   suspendedReason: string | null
   rejectionReason: string | null
@@ -56,7 +53,6 @@ export type BusinessFormValues = {
   supportEmail: string
   supportPhone: string
   invoicePrefix: string
-  commissionPercent: string
 }
 
 export type OwnerFormValues = {
@@ -78,12 +74,6 @@ function nullable(value: string): string | null {
 }
 
 function serialiseBusiness(values: BusinessFormValues) {
-  const commission = nullable(values.commissionPercent)
-  const parsedCommission = commission
-    ? parsePercentToBasisPoints(commission)
-    : null
-  if (parsedCommission && !parsedCommission.ok) return parsedCommission
-
   return {
     ok: true as const,
     value: {
@@ -98,7 +88,6 @@ function serialiseBusiness(values: BusinessFormValues) {
       supportEmail: values.supportEmail,
       supportPhone: values.supportPhone,
       invoicePrefix: values.invoicePrefix,
-      commissionBps: parsedCommission?.value ?? null,
     },
   }
 }
@@ -107,7 +96,6 @@ export function serialiseNewSeller(
   values: SellerFormValues,
 ): SerialiseResult<unknown> {
   const business = serialiseBusiness(values)
-  if (!business.ok) return business
   return {
     ok: true,
     value: {
@@ -142,19 +130,7 @@ export function businessValuesFromSeller(
     supportEmail: seller.supportEmail,
     supportPhone: seller.supportPhone,
     invoicePrefix: seller.invoicePrefix,
-    commissionPercent:
-      seller.commissionBps === null
-        ? ''
-        : basisPointsInput(seller.commissionBps),
   }
-}
-
-function basisPointsInput(value: number): string {
-  const whole = Math.floor(value / 100)
-  const fraction = String(value % 100)
-    .padStart(2, '0')
-    .replace(/0+$/, '')
-  return fraction ? `${whole}.${fraction}` : String(whole)
 }
 
 export function sellerListHref(

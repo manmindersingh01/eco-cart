@@ -24,6 +24,7 @@ export type CompanyDetails = {
 export type AdminSetting = {
   key:
     | 'commission_bps'
+    | 'payout_interval_days'
     | 'delivery_charge_paise'
     | 'free_delivery_threshold_paise'
     | 'cod_enabled'

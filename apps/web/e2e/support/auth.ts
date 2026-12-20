@@ -21,6 +21,7 @@ const mailSearch = z.object({
       ID: z.string(),
       To: z.array(z.object({ Address: z.string() })),
       Created: z.string(),
+      Subject: z.string(),
     }),
   ),
 })
@@ -29,6 +30,7 @@ const mailSearch = z.object({
 export async function deliveredCode(
   email: string,
   since: number,
+  subject?: string,
 ): Promise<string> {
   const base = process.env.MAILPIT_URL ?? 'http://localhost:8025'
   return pollUntil(
@@ -47,7 +49,9 @@ export async function deliveredCode(
           item.To.some(
             (recipient) =>
               recipient.Address.toLowerCase() === email.toLowerCase(),
-          ) && new Date(item.Created).getTime() >= since - 1000,
+          ) &&
+          new Date(item.Created).getTime() >= since - 1000 &&
+          (!subject || item.Subject === subject),
       )
       if (!message) return ''
       const detail = await fetch(`${base}/api/v1/message/${message.ID}`, {

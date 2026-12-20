@@ -20,12 +20,7 @@ import {
 } from '@/lib/admin-sellers'
 import { ApiError, apiRequest } from '@/lib/api-client'
 import { useClientReady } from '@/lib/use-client-ready'
-import {
-  formatBasisPoints,
-  formatIndianDate,
-  formatState,
-  formatStatusLabel,
-} from '@/lib/format'
+import { formatIndianDate, formatState, formatStatusLabel } from '@/lib/format'
 
 type MutationFeedback = {
   error: string | null
@@ -260,14 +255,6 @@ export function SellerDetailManager({
             <Detail label="GSTIN" value={seller.gstin ?? 'Not provided'} code />
             <Detail label="PAN" value={seller.pan ?? 'Not provided'} code />
             <Detail label="Invoice prefix" value={seller.invoicePrefix} code />
-            <Detail
-              label="Commission"
-              value={
-                seller.commissionBps === null
-                  ? 'Platform default'
-                  : formatBasisPoints(seller.commissionBps)
-              }
-            />
             <Detail label="Seller URL name" value={seller.slug} />
           </dl>
         </Card>

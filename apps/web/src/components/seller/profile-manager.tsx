@@ -12,7 +12,6 @@ import { formatIndianDate, formatState } from '@/lib/format'
 import {
   changedSellerContacts,
   contactValuesFromSeller,
-  sellerCommissionLabel,
   sellerStatusPresentation,
   type SellerContactValues,
   type SellerProfile,
@@ -138,10 +137,7 @@ export function SellerProfileManager({
             <Detail label="GSTIN" value={seller.gstin ?? 'Not provided'} code />
             <Detail label="PAN" value={seller.pan ?? 'Not provided'} code />
             <Detail label="Invoice prefix" value={seller.invoicePrefix} code />
-            <Detail
-              label="Commission"
-              value={sellerCommissionLabel(seller.commissionBps)}
-            />
+            <Detail label="Commission" value="Platform rate" />
             <Detail
               label="Approved"
               value={

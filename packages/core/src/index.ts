@@ -62,6 +62,8 @@ export {
   type SettingValue,
 } from './modules/settings/definitions.ts'
 export {
+  confirmPaymentSettingsChange,
+  requestPaymentSettingsChange,
   getSetting,
   listSettings,
   updateSetting,

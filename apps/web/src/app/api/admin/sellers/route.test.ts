@@ -66,7 +66,6 @@ const newSellerBody = () => ({
   supportEmail: 'care@bamboohome.test',
   supportPhone: '+918012340002',
   invoicePrefix: freePrefixes.pop(),
-  commissionBps: 800,
 })
 
 const sellerResponse = z.object({
@@ -182,13 +181,22 @@ describe('seller onboarding through the API', () => {
       request(`/admin/sellers/${seller.id}`, {
         method: 'PATCH',
         cookie: adminCookie,
-        body: { commissionBps: 900 },
+        body: { city: 'Pune' },
       }),
       withId(seller.id),
     )
     expect(await edited.json()).toMatchObject({
-      seller: { commissionBps: 900 },
+      seller: { city: 'Pune' },
     })
+    const override = await patchOne(
+      request(`/admin/sellers/${seller.id}`, {
+        method: 'PATCH',
+        cookie: adminCookie,
+        body: { commissionBps: 900 },
+      }),
+      withId(seller.id),
+    )
+    expect(override.status).toBe(400)
   })
 
   test('lists sellers by status, a page at a time', async () => {

@@ -29,7 +29,6 @@ const empty: BusinessFormValues = {
   supportEmail: '',
   supportPhone: '',
   invoicePrefix: '',
-  commissionPercent: '',
 }
 
 export function ApplicationManager({
@@ -60,14 +59,7 @@ export function ApplicationManager({
     setIssues([])
     setSaved(false)
     // Only application fields are sent, never owner, role or commercial values.
-    const {
-      commissionPercent: _commission,
-      invoicePrefix,
-      gstin,
-      pan,
-      ...business
-    } = values
-    void _commission
+    const { invoicePrefix, gstin, pan, ...business } = values
     try {
       const result = await apiRequest<{ application: Application }>(
         '/api/account/seller-application',

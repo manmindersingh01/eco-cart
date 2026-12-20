@@ -7,6 +7,8 @@ import { closePool } from '@/lib/db'
 import { closeJobQueue } from '@/lib/queue'
 import { signInWithEmail } from '@/testing/sign-in'
 import { PUT } from './[key]/route'
+import { POST as confirmPaymentChange } from './payment-change/confirm/route'
+import { POST as requestPaymentChange } from './payment-change/route'
 import { GET } from './route'
 
 const ownerPool = createPool(
@@ -71,6 +73,7 @@ describe('GET /api/admin/settings', () => {
       .parse(await response.json())
     expect(settings.map((setting) => setting.key)).toEqual([
       'commission_bps',
+      'payout_interval_days',
       'delivery_charge_paise',
       'free_delivery_threshold_paise',
       'cod_enabled',
@@ -113,14 +116,14 @@ describe('PUT /api/admin/settings/{key}', () => {
 
   test('400 with the reason for a value that breaks the rule', async () => {
     const response = await put(
-      'commission_bps',
-      JSON.stringify({ value: 25_000 }),
+      'payment_timeout_minutes',
+      JSON.stringify({ value: 121 }),
       adminCookie,
     )
     expect(response.status).toBe(400)
     expect(await response.json()).toEqual({
-      error: 'That value is not allowed for commission_bps',
-      issues: [expect.stringContaining('10000')],
+      error: 'That value is not allowed for payment_timeout_minutes',
+      issues: [expect.stringContaining('120')],
     })
   })
 
@@ -162,5 +165,40 @@ describe('PUT /api/admin/settings/{key}', () => {
     // Other test files save the commission they need (saveTestSettings), so
     // only the buyer's own value must be missing.
     expect(saved.map((row) => row.value)).not.toContain(0)
+  })
+})
+
+describe('payment settings API', () => {
+  test.each(['commission_bps', 'payout_interval_days'])(
+    'blocks a direct update to %s by an administrator',
+    async (key) => {
+      const result = await put(key, JSON.stringify({ value: 7 }), adminCookie)
+      expect(result.status).toBe(403)
+      expect(await result.json()).toEqual({
+        error: 'Payment settings require email confirmation',
+      })
+    },
+  )
+
+  test('requires an administrator to request or confirm a code', async () => {
+    for (const [path, handler] of [
+      ['payment-change', requestPaymentChange],
+      ['payment-change/confirm', confirmPaymentChange],
+    ] as const) {
+      expect(
+        (await handler(new Request(`${base}/${path}`, { method: 'POST' })))
+          .status,
+      ).toBe(401)
+      expect(
+        (
+          await handler(
+            new Request(`${base}/${path}`, {
+              method: 'POST',
+              headers: { cookie: buyerCookie },
+            }),
+          )
+        ).status,
+      ).toBe(403)
+    }
   })
 })

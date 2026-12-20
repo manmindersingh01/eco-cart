@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { createDatabase } from '../../db/client.ts'
@@ -6,9 +7,12 @@ import { createPool, type DatabasePool } from '../../db/pool.ts'
 import {
   auditLogs,
   cacheInvalidations,
+  emailOutbox,
+  paymentSettingChanges,
   platformSettings,
   productModeration,
   products,
+  rateLimits,
   sellers,
 } from '../../db/schema/index.ts'
 import {
@@ -26,14 +30,20 @@ import {
   ForbiddenError,
   NotConfiguredError,
   NotFoundError,
+  TooManyRequestsError,
   ValidationError,
 } from '../../errors.ts'
+import { openSecret } from '../../lib/encryption.ts'
+import { startJobQueue } from '../../lib/queue.ts'
 import { createObjectStorage, loadStorageConfig } from '../../lib/storage.ts'
 import { createTestUser } from '../../testing/fixtures.ts'
+import { otpEmailPayload } from '../notifications/types.ts'
 import {
+  confirmPaymentSettingsChange,
   getPublicCompanyDetails,
   getSetting,
   listSettings,
+  requestPaymentSettingsChange,
   updateSetting,
 } from './service.ts'
 
@@ -51,11 +61,17 @@ const connect = (url: string) => {
 const web = connect(requireEnv('DATABASE_URL'))
 const owner = connect(requireEnv('MIGRATION_DATABASE_URL'))
 
-let admin: RequestContext & { role: 'admin' }
+type AdminContext = Extract<RequestContext, { role: 'admin' }>
+let admin: AdminContext
+let adminEmail: string
+let queue: Awaited<ReturnType<typeof startJobQueue>>
+const encryptionKey = randomBytes(32)
 
 beforeAll(async () => {
   const user = await createTestUser(owner, 'admin')
   admin = { role: 'admin', userId: user.id }
+  adminEmail = user.email
+  queue = await startJobQueue(requireEnv('DATABASE_URL'), 'settings-test-queue')
 })
 
 // audit_logs is append only, so each test looks only at entries written
@@ -64,6 +80,10 @@ let auditMark = 0
 
 beforeEach(async () => {
   await owner.delete(platformSettings)
+  await owner.delete(paymentSettingChanges)
+  await owner
+    .delete(rateLimits)
+    .where(eq(rateLimits.key, `payment-settings:admin:${admin.userId}`))
   const [last] = await owner
     .select({ id: auditLogs.id })
     .from(auditLogs)
@@ -73,6 +93,7 @@ beforeEach(async () => {
 })
 
 afterAll(async () => {
+  await queue?.stop()
   await Promise.all(pools.map((pool) => pool.end()))
 })
 
@@ -141,12 +162,16 @@ describe('getSetting', () => {
     expect(await read('cod_enabled')).toBe(true)
     expect(await read('payment_timeout_minutes')).toBe(30)
     expect(await read('prohibited_terms')).toEqual([])
+    expect(await read('commission_bps')).toBe(1000)
+    expect(await read('payout_interval_days')).toBe(5)
   })
 
   test('refuses a setting the client must decide, until it is saved', async () => {
-    await expect(read('commission_bps')).rejects.toThrow(NotConfiguredError)
-    await save(admin, 'commission_bps', 1000)
-    expect(await read('commission_bps')).toBe(1000)
+    await expect(read('delivery_charge_paise')).rejects.toThrow(
+      NotConfiguredError,
+    )
+    await save(admin, 'delivery_charge_paise', 4900)
+    expect(await read('delivery_charge_paise')).toBe(4900)
   })
 
   test('the return window is 1 to 90 days, with no default', async () => {
@@ -174,11 +199,11 @@ describe('getSetting', () => {
 
 describe('updateSetting', () => {
   test('saves the value and audits the old and new value', async () => {
-    await save(admin, 'commission_bps', 1000)
-    await save(admin, 'commission_bps', 1250)
+    await save(admin, 'delivery_charge_paise', 1000)
+    await save(admin, 'delivery_charge_paise', 1250)
 
-    expect(await read('commission_bps')).toBe(1250)
-    expect(await auditFor('commission_bps')).toEqual([
+    expect(await read('delivery_charge_paise')).toBe(1250)
+    expect(await auditFor('delivery_charge_paise')).toEqual([
       {
         actorUserId: admin.userId,
         actorRole: 'admin',
@@ -231,10 +256,6 @@ describe('updateSetting', () => {
   })
 
   test.each<[string, unknown]>([
-    ['commission_bps', 10_001],
-    ['commission_bps', -1],
-    ['commission_bps', 10.5],
-    ['commission_bps', '1000'],
     ['delivery_charge_paise', -100],
     ['delivery_charge_paise', 49.5],
     ['free_delivery_threshold_paise', null],
@@ -342,13 +363,13 @@ describe('getPublicCompanyDetails', () => {
 
 describe('listSettings', () => {
   test('shows each setting with where its value comes from', async () => {
-    await save(admin, 'commission_bps', 1000)
+    await save(admin, 'free_delivery_threshold_paise', 1000)
     const settings = await withContext(web, admin, (tx) =>
       listSettings(tx, admin),
     )
     const byKey = new Map(settings.map((setting) => [setting.key, setting]))
 
-    expect(byKey.get('commission_bps')).toMatchObject({
+    expect(byKey.get('free_delivery_threshold_paise')).toMatchObject({
       value: 1000,
       source: 'saved',
       updatedBy: admin.userId,
@@ -375,6 +396,187 @@ describe('listSettings', () => {
   })
 })
 
+const proposal = { commissionBps: 1250, payoutIntervalDays: 7 }
+
+function requestChange(
+  input: unknown = proposal,
+  context = admin,
+  email = adminEmail,
+  emailVerified = true,
+) {
+  return withContext(web, context, (tx) =>
+    requestPaymentSettingsChange(
+      tx,
+      context,
+      { email, emailVerified },
+      input,
+      queue,
+      encryptionKey,
+    ),
+  )
+}
+
+async function readCode(email = adminEmail) {
+  const [message] = await owner
+    .select()
+    .from(emailOutbox)
+    .where(eq(emailOutbox.toEmail, email))
+    .orderBy(desc(emailOutbox.id))
+    .limit(1)
+  expect(message?.subject).toBe('Your EcoKart payment settings code')
+  const payload = otpEmailPayload.parse(message?.payload)
+  expect(payload.purpose).toBe('payment-settings')
+  return openSecret(payload.code!, encryptionKey)
+}
+
+function confirmChange(
+  id: string,
+  code: string,
+  context = admin,
+  email = adminEmail,
+) {
+  return withContext(web, context, (tx) =>
+    confirmPaymentSettingsChange(
+      tx,
+      context,
+      { email, emailVerified: true },
+      { id, code },
+      encryptionKey,
+      '203.0.113.5',
+    ),
+  )
+}
+
+describe('verified payment settings', () => {
+  test('requires confirmation even through the generic settings service', async () => {
+    for (const context of [admin, { role: 'system' } as const]) {
+      await expect(save(context, 'commission_bps', 1250)).rejects.toThrow(
+        ForbiddenError,
+      )
+      await expect(save(context, 'payout_interval_days', 7)).rejects.toThrow(
+        ForbiddenError,
+      )
+    }
+  })
+
+  test('changes both settings and audits their values only once, after confirmation', async () => {
+    await owner
+      .insert(platformSettings)
+      .values({ key: 'commission_bps', value: 1100 })
+    const { id } = await requestChange()
+    const code = await readCode()
+    expect(await read('commission_bps')).toBe(1100)
+    expect(await read('payout_interval_days')).toBe(5)
+    const wrongCode = code === '000000' ? '111111' : '000000'
+    expect((await confirmChange(id, wrongCode)).status).toBe('incorrect')
+    expect(await read('commission_bps')).toBe(1100)
+
+    expect((await confirmChange(id, code)).status).toBe('saved')
+    expect(await read('commission_bps')).toBe(1250)
+    expect(await read('payout_interval_days')).toBe(7)
+    expect((await confirmChange(id, code)).status).toBe('unavailable')
+    for (const [setting, before, after] of [
+      ['commission_bps', 1100, 1250],
+      ['payout_interval_days', null, 7],
+    ] as const) {
+      const entries = (await auditFor(setting)).filter(
+        (entry) => entry.actorRole === 'admin',
+      )
+      expect(entries).toEqual([
+        {
+          actorUserId: admin.userId,
+          actorRole: 'admin',
+          before,
+          after,
+          ip: '203.0.113.5',
+        },
+      ])
+    }
+  })
+
+  test('rejects invalid proposals and unverified email', async () => {
+    await expect(
+      requestChange({ ...proposal, payoutIntervalDays: 2 }),
+    ).rejects.toThrow(ValidationError)
+    await expect(
+      requestChange({ ...proposal, commissionBps: 10_001 }),
+    ).rejects.toThrow(ValidationError)
+    await expect(
+      requestChange(proposal, admin, adminEmail, false),
+    ).rejects.toThrow(ForbiddenError)
+    expect(await owner.select().from(paymentSettingChanges)).toEqual([])
+  })
+
+  test('binds proposals to the account, email and latest challenge', async () => {
+    const previous = await requestChange()
+    const current = await requestChange()
+    const code = await readCode()
+    const other = await createTestUser(owner, 'admin')
+    const otherAdmin = { role: 'admin', userId: other.id } as const
+    const hidden = await withContext(web, otherAdmin, (tx) =>
+      tx.select().from(paymentSettingChanges),
+    )
+    expect(hidden).toEqual([])
+    expect((await confirmChange(current.id, code, otherAdmin)).status).toBe(
+      'unavailable',
+    )
+    expect(
+      (await confirmChange(current.id, code, admin, other.email)).status,
+    ).toBe('unavailable')
+    expect((await confirmChange(previous.id, code)).status).toBe('unavailable')
+    expect(await read('payout_interval_days')).toBe(5)
+    expect((await confirmChange(current.id, code)).status).toBe('saved')
+  })
+
+  test('invalidates expired and exhausted challenges and throttles new requests', async () => {
+    const expired = await requestChange()
+    const expiredCode = await readCode()
+    await owner
+      .update(paymentSettingChanges)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(paymentSettingChanges.id, expired.id))
+    expect((await confirmChange(expired.id, expiredCode)).status).toBe(
+      'unavailable',
+    )
+    const next = await requestChange()
+    const code = await readCode()
+    const wrong = code === '000000' ? '111111' : '000000'
+    for (let i = 0; i < 4; i++)
+      expect((await confirmChange(next.id, wrong)).status).toBe('incorrect')
+    expect((await confirmChange(next.id, wrong)).status).toBe('unavailable')
+    expect((await confirmChange(next.id, code)).status).toBe('unavailable')
+    await requestChange()
+    await expect(requestChange()).rejects.toThrow(TooManyRequestsError)
+    expect(await read('payout_interval_days')).toBe(5)
+  })
+
+  test('only one proposal on the same revision can win a concurrent confirmation', async () => {
+    const other = await createTestUser(owner, 'admin')
+    const otherAdmin = { role: 'admin', userId: other.id } as const
+    const first = await requestChange()
+    const second = await requestChange(
+      { commissionBps: 800, payoutIntervalDays: 1 },
+      otherAdmin,
+      other.email,
+    )
+    const [firstCode, secondCode] = await Promise.all([
+      readCode(),
+      readCode(other.email),
+    ])
+    const [one, two] = await Promise.all([
+      confirmChange(first.id, firstCode),
+      confirmChange(second.id, secondCode, otherAdmin, other.email),
+    ])
+    expect([one.status, two.status].toSorted()).toEqual(['saved', 'stale'])
+    expect(await read('commission_bps')).toBe(
+      one.status === 'saved' ? 1250 : 800,
+    )
+    expect(await read('payout_interval_days')).toBe(
+      one.status === 'saved' ? 7 : 1,
+    )
+  })
+})
+
 /** Every name in the example tree, parents before their children. */
 const exampleNames = (list: ExampleCategory[]): string[] =>
   list.flatMap(({ name, children = [] }) => [name, ...exampleNames(children)])
@@ -384,7 +586,9 @@ const byTitle = (a: { title: string }, b: { title: string }) =>
 
 describe('seedDevelopmentData', () => {
   test('fills only the missing example values, as the system', async () => {
-    await save(admin, 'commission_bps', 1500)
+    await owner
+      .insert(platformSettings)
+      .values({ key: 'commission_bps', value: 1500 })
 
     const {
       settings: filled,

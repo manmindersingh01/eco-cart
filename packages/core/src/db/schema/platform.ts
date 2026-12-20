@@ -21,6 +21,7 @@ import {
 import {
   currentUserId,
   fullAccess,
+  webAll,
   webInsert,
   webSelect,
   webUpdate,
@@ -35,6 +36,45 @@ export const platformSettings = pgTable('platform_settings', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
+
+/** One pending payment settings proposal per administrator. */
+export const paymentSettingChanges = pgTable(
+  'payment_setting_changes',
+  {
+    id: uuidPrimaryKey(),
+    adminUserId: uuid('admin_user_id')
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    commissionBps: integer('commission_bps').notNull(),
+    payoutIntervalDays: integer('payout_interval_days').notNull(),
+    revision: text('revision').notNull(),
+    sealedCode: text('sealed_code').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamptz('expires_at').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  () => [
+    check(
+      'payment_setting_changes_commission_check',
+      sql`commission_bps between 0 and 10000`,
+    ),
+    check(
+      'payment_setting_changes_interval_check',
+      sql`payout_interval_days in (1, 5, 7)`,
+    ),
+    check(
+      'payment_setting_changes_attempts_check',
+      sql`attempts between 0 and 4`,
+    ),
+    webAll(
+      sql`current_setting('app.role', true) = 'admin' and admin_user_id = ${currentUserId}`,
+    ),
+    workerPolicy(),
+  ],
+).enableRLS()
 
 /** Terms, privacy, shipping, returns, refunds, and seller agreement pages. */
 export const contentPages = pgTable(

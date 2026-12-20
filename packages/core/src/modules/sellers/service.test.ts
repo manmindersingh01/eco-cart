@@ -270,9 +270,9 @@ describe('createSeller', () => {
       'invoicePrefix must be 1 to 4 capital letters or digits',
     ],
     [
-      'a commission over 100%',
-      { commissionBps: 10_001 },
-      'commissionBps must be at most 10000',
+      'a seller-specific commission',
+      { commissionBps: 800 },
+      'commissionBps is set centrally in platform settings',
     ],
     [
       'a field that does not exist',

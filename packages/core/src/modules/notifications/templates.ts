@@ -19,6 +19,8 @@ const minutesUntil = (expiresAt: Date, now: Date) =>
   Math.max(1, Math.round((expiresAt.getTime() - now.getTime()) / 60_000))
 
 export function otpEmailSubject(purpose: EmailOtpPurpose): string {
+  if (purpose === 'payment-settings')
+    return 'Your EcoKart payment settings code'
   return purpose === 'sign-in'
     ? 'Your EcoKart sign-in code'
     : 'Your EcoKart verification code'
@@ -28,10 +30,12 @@ export function renderOtpEmail(
   code: string,
   expiresAt: Date,
   now: Date,
+  purpose?: EmailOtpPurpose,
 ): { text: string; html: string } {
   const minutes = minutesUntil(expiresAt, now)
+  const action = purpose === 'payment-settings' ? 'payment settings ' : ''
   const lines = [
-    `Your EcoKart code is ${code}.`,
+    `Your EcoKart ${action}code is ${code}.`,
     `It works once and expires in ${minutes} minute${minutes === 1 ? '' : 's'}.`,
     'If you did not ask for it, you can ignore this email.',
     'Never share this code with anyone, including anyone who says they are from EcoKart.',
@@ -39,7 +43,7 @@ export function renderOtpEmail(
   return {
     text: lines.join('\n\n'),
     html: [
-      `<p>Your EcoKart code is</p>`,
+      `<p>Your EcoKart ${action}code is</p>`,
       `<p style="font-size:28px;font-weight:600;letter-spacing:4px">${escapeHtml(code)}</p>`,
       ...lines.slice(1).map((line) => `<p>${escapeHtml(line)}</p>`),
     ].join('\n'),

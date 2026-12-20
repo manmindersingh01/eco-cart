@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
   changedSellerContacts,
-  sellerCommissionLabel,
   sellerStatusPresentation,
   type SellerContactValues,
 } from './seller-profile'
@@ -42,11 +41,6 @@ describe('seller contact changes', () => {
 })
 
 describe('seller profile presentation', () => {
-  test('does not present a missing seller commission as zero', () => {
-    expect(sellerCommissionLabel(null)).toBe('Platform rate')
-    expect(sellerCommissionLabel(825)).toBe('8.25%')
-  })
-
   test('explains pending and approved catalogue access', () => {
     expect(sellerStatusPresentation('pending')).toMatchObject({
       label: 'Pending',

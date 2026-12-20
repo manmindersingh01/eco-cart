@@ -1,8 +1,5 @@
 import { z } from 'zod'
 
-export type EmailOtpPurpose =
-  'sign-in' | 'email-verification' | 'forget-password' | 'change-email'
-
 /**
  * The outbox payload of an `otp` email. `code` is sealed with
  * MESSAGE_ENCRYPTION_KEY and set to null once the email is sent or given up.
@@ -14,10 +11,12 @@ export const otpEmailPayload = z.object({
     'email-verification',
     'forget-password',
     'change-email',
+    'payment-settings',
   ]),
   expiresAt: z.iso.datetime(),
 })
 export type OtpEmailPayload = z.infer<typeof otpEmailPayload>
+export type EmailOtpPurpose = OtpEmailPayload['purpose']
 
 /** The data of a send-sms job; `code` is sealed. */
 export const otpSmsJob = z.object({

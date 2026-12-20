@@ -1,14 +1,13 @@
 'use client'
 
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { PaymentSettingsEditor } from '@/components/admin/payment-settings-editor'
 import { Button } from '@/components/ui/button'
 import { Card, Notice, StatusBadge } from '@/components/ui/feedback'
 import { Checkbox, Field, Input, Textarea } from '@/components/ui/form-controls'
 import {
-  basisPointsToPercentInput,
   issuesFor,
   paiseToRupeeInput,
-  parsePercentToBasisPoints,
   parseRupeesToPaise,
   parseWholeNumber,
   sourcePresentation,
@@ -87,6 +86,7 @@ function useSettingMutation(initialSetting: AdminSetting) {
 
 const labels: Record<SettingKey, string> = {
   commission_bps: 'Marketplace commission',
+  payout_interval_days: 'Payout cadence',
   delivery_charge_paise: 'Delivery charge',
   free_delivery_threshold_paise: 'Free delivery threshold',
   cod_enabled: 'Cash on delivery',
@@ -103,8 +103,6 @@ const labels: Record<SettingKey, string> = {
  * fields take a percentage and rupees, so say it the way the form does.
  */
 const plainDescriptions: Partial<Record<SettingKey, string>> = {
-  commission_bps:
-    'The share of each sale EcoKart keeps, as a percentage. A seller with their own rate uses that instead.',
   delivery_charge_paise: 'A flat delivery charge for each order.',
   free_delivery_threshold_paise:
     'Orders whose subtotal reaches this amount are delivered free.',
@@ -175,52 +173,37 @@ function SettingCard({
   )
 }
 
-function DecimalEditor({
+function DeliveryAmountEditor({
   initialSetting,
-  kind,
 }: {
   initialSetting: AdminSetting
-  kind: 'money' | 'percentage'
 }) {
   const state = useSettingMutation(initialSetting)
   const [value, setValue] = useState(() =>
-    kind === 'money'
-      ? paiseToRupeeInput(initialSetting.value)
-      : basisPointsToPercentInput(initialSetting.value),
+    paiseToRupeeInput(initialSetting.value),
   )
   const id = `setting-${initialSetting.key}`
   const fieldIssues = state.mutation.issues
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const parsed =
-      kind === 'money'
-        ? parseRupeesToPaise(value)
-        : parsePercentToBasisPoints(value)
+    const parsed = parseRupeesToPaise(value)
     if (!parsed.ok) {
       state.localError(parsed.error)
       return
     }
     const saved = await state.save(parsed.value)
     if (saved) {
-      setValue(
-        kind === 'money'
-          ? paiseToRupeeInput(saved.value)
-          : basisPointsToPercentInput(saved.value),
-      )
+      setValue(paiseToRupeeInput(saved.value))
     }
   }
 
   return (
     <SettingCard {...state} onSubmit={submit}>
       <Field
-        label={kind === 'money' ? 'Amount in rupees' : 'Percentage'}
+        label="Amount in rupees"
         htmlFor={id}
-        hint={
-          kind === 'money'
-            ? 'Enter rupees with up to two decimal places, for example 49 or 49.50.'
-            : 'Enter a value from 0 to 100 with up to two decimal places.'
-        }
+        hint="Enter rupees with up to two decimal places, for example 49 or 49.50."
         error={fieldIssues[0]}
         required
       >
@@ -228,7 +211,7 @@ function DecimalEditor({
           value={value}
           onChange={(event) => setValue(event.target.value)}
           inputMode="decimal"
-          placeholder={kind === 'money' ? '49.00' : '10'}
+          placeholder="49.00"
           disabled={state.mutation.pending}
         />
       </Field>
@@ -619,30 +602,25 @@ function CompanyEditor({ initialSetting }: { initialSetting: AdminSetting }) {
 }
 
 export function SettingsEditor({ settings }: { settings: AdminSetting[] }) {
+  const commissionBps = settings.find(
+    (setting) => setting.key === 'commission_bps',
+  )?.value
+  const payoutIntervalDays = settings.find(
+    (setting) => setting.key === 'payout_interval_days',
+  )?.value
   return (
     <div className="grid gap-10">
       <SettingSection
         id="commerce"
         title="Commerce"
-        description="Set the marketplace commission and delivery amounts used for orders."
+        description="Set the delivery amounts used for orders."
       >
-        {settingsFor(settings, 'commission_bps').map((setting) => (
-          <DecimalEditor
-            key={setting.key}
-            initialSetting={setting}
-            kind="percentage"
-          />
-        ))}
         {settingsFor(
           settings,
           'delivery_charge_paise',
           'free_delivery_threshold_paise',
         ).map((setting) => (
-          <DecimalEditor
-            key={setting.key}
-            initialSetting={setting}
-            kind="money"
-          />
+          <DeliveryAmountEditor key={setting.key} initialSetting={setting} />
         ))}
       </SettingSection>
       <SettingSection
@@ -650,6 +628,13 @@ export function SettingsEditor({ settings }: { settings: AdminSetting[] }) {
         title="Payments"
         description="Control payment choices and how long unpaid online orders hold stock."
       >
+        {typeof commissionBps === 'number' &&
+        typeof payoutIntervalDays === 'number' ? (
+          <PaymentSettingsEditor
+            commissionBps={commissionBps}
+            payoutIntervalDays={payoutIntervalDays}
+          />
+        ) : null}
         {settingsFor(settings, 'cod_enabled').map((setting) => (
           <BooleanEditor key={setting.key} initialSetting={setting} />
         ))}

@@ -40,7 +40,7 @@ async function AdminSettingsContent() {
     <div className="grid gap-8">
       <PageHeader
         title="Platform settings"
-        description="Save each setting separately. Changes take effect on the next request and are recorded in the administrator audit log."
+        description="Changes are recorded in the administrator audit log. Confirm changes to the payment split and payout cadence by email."
       />
       {missingCount > 0 ? (
         <Notice title="Setup is incomplete" tone="warning">

@@ -62,7 +62,6 @@ import {
   failPayment,
   paymentsOfOrder,
 } from '../payments/service.ts'
-import { getCommissionRates } from '../sellers/service.ts'
 import { getSetting } from '../settings/service.ts'
 
 /*
@@ -377,17 +376,12 @@ async function takeOrder(
     )
   }
 
-  const platformRate = await getSetting(tx, 'commission_bps')
-  const sellerRates = await getCommissionRates(
-    tx,
-    lines.map((line) => line.variant.sellerId),
-  )
+  const commissionBps = await getSetting(tx, 'commission_bps')
   const items = lines.map((line, index) => {
     const { variant } = line
     const lineTotalPaise = lineTotals[index]!
     const discountSharePaise = shares[index]!
     const net = lineTotalPaise - discountSharePaise
-    const commissionBps = sellerRates.get(variant.sellerId) ?? platformRate
     return {
       sellerId: variant.sellerId,
       productId: variant.productId,

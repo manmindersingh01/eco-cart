@@ -16,7 +16,6 @@ export type SellerProfile = {
   supportEmail: string
   supportPhone: string
   invoicePrefix: string
-  commissionBps: number | null
   approvedAt: string | null
   suspendedReason: string | null
   rejectionReason: string | null
@@ -55,11 +54,6 @@ export function changedSellerContacts(
   }
 
   return Object.keys(changes).length > 0 ? changes : null
-}
-
-export function sellerCommissionLabel(commissionBps: number | null): string {
-  if (commissionBps === null) return 'Platform rate'
-  return formatBasisPoints(commissionBps)
 }
 
 export function sellerStatusPresentation(status: SellerStatus): {
@@ -103,4 +97,3 @@ export function sellerStatusPresentation(status: SellerStatus): {
       'You may prepare draft listings, but they cannot be sold publicly until an administrator approves your business.',
   }
 }
-import { formatBasisPoints } from './format'

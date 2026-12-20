@@ -165,6 +165,7 @@ function prepareEmail(
       openSecret(payload.code, deps.encryptionKey),
       new Date(payload.expiresAt),
       now,
+      payload.purpose,
     ),
     keep: wiped,
   }

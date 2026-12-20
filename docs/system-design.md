@@ -420,7 +420,7 @@ sellers
                     because every sale needs a GST invoice
   line1, city, state_code, pincode
   support_email, support_phone
-  commission_bps    int, nullable   overrides the platform default when set
+  commission_bps    int, nullable   legacy value retained for compatibility
   invoice_prefix    text UNIQUE     1 to 4 capital letters or digits, used in GST invoice numbers
   invoice_seq       int default 0
   invoice_seq_fy    text            financial year the sequence belongs to, e.g. 2026-27
@@ -994,7 +994,19 @@ platform_settings
   updated_at
   keys: commission_bps, delivery_charge_paise, free_delivery_threshold_paise,
         cod_enabled, return_window_days, payment_timeout_minutes, ai_daily_limit_platform,
-        ai_daily_limit_seller, prohibited_terms, company_details
+        ai_daily_limit_seller, prohibited_terms, company_details, payout_interval_days
+
+payment_setting_changes
+  id                    uuid PK
+  admin_user_id         uuid FK users, UNIQUE
+  email                 text
+  commission_bps        int
+  payout_interval_days  int
+  revision              text   revision of the settings the administrator is changing
+  sealed_code           text
+  attempts              int
+  expires_at, created_at, updated_at
+  RLS: only the proposing administrator and the worker
 
 content_pages
   id            uuid PK
@@ -1048,7 +1060,10 @@ cache_invalidations                     append only; no row-level security: only
 ```
 
 Each setting has a rule its value must follow, checked whenever it is saved or read.
-Settings that only the client can decide (commission, delivery charge, free-delivery threshold, company details) have no default, so anything that needs one stops with a clear "not configured yet" error until an administrator saves it.
+Delivery charge, free-delivery threshold and company details have no default, so anything that needs one stops with a clear "not configured yet" error until an administrator saves it.
+The global platform share defaults to 10%, with 90% for the seller, and applies to each seller's post-discount order lines.
+The payout cadence defaults to five days and accepts one, five or seven days.
+An administrator confirms a proposed split and cadence with a short-lived code sent to their verified email before either setting changes.
 The others have defaults: cash on delivery on, a 30-minute payment timeout, AI limits of 2000 a day for the platform and 100 per seller, and an empty prohibited-terms list.
 Every change is written to `audit_logs`, and `pnpm db:seed` fills in obvious example values for local development only.
 

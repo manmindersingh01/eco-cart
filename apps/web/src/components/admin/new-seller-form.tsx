@@ -28,7 +28,6 @@ const emptySeller: SellerFormValues = {
   supportEmail: '',
   supportPhone: '',
   invoicePrefix: '',
-  commissionPercent: '',
 }
 
 export function NewSellerForm() {

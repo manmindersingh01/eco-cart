@@ -1,17 +1,32 @@
-import { eq } from 'drizzle-orm'
+import { randomInt, timingSafeEqual } from 'node:crypto'
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import { z } from 'zod'
 import type { Transaction } from '../../db/client.ts'
 import type { RequestContext } from '../../db/context.ts'
-import { platformSettings } from '../../db/schema/index.ts'
+import {
+  paymentSettingChanges,
+  platformSettings,
+} from '../../db/schema/index.ts'
 import {
   ForbiddenError,
   NotConfiguredError,
   NotFoundError,
+  TooManyRequestsError,
   ValidationError,
 } from '../../errors.ts'
+import { openSecret, sealSecret } from '../../lib/encryption.ts'
+import type { JobQueue } from '../../lib/queue.ts'
 import { stateName } from '../../lib/states.ts'
-import { describeIssues, plainErrors } from '../../lib/validation.ts'
+import {
+  describeIssues,
+  parseInput,
+  plainErrors,
+  strictObject,
+} from '../../lib/validation.ts'
 import { recordAuditEntry } from '../audit/service.ts'
 import { invalidateStorefront } from '../catalogue/storefront-cache.ts'
+import { queueOtpEmail } from '../notifications/service.ts'
+import { consumeRateLimit } from '../rate-limits/service.ts'
 import {
   isSettingKey,
   settingDefinitions,
@@ -116,6 +131,19 @@ export async function updateSetting(
   if (!isSettingKey(key)) {
     throw new NotFoundError(`There is no platform setting called ${key}`)
   }
+  if (key === 'commission_bps' || key === 'payout_interval_days') {
+    throw new ForbiddenError('Payment settings require email confirmation')
+  }
+  return writeSetting(tx, context, key, value, ip)
+}
+
+async function writeSetting(
+  tx: Transaction,
+  context: RequestContext,
+  key: SettingKey,
+  value: unknown,
+  ip?: string | null,
+): Promise<SettingView> {
   const result = settingDefinitions[key].schema.safeParse(value, {
     error: plainErrors,
   })
@@ -167,6 +195,177 @@ export async function updateSetting(
     updatedAt: row!.updatedAt,
     updatedBy: row!.updatedBy,
   }
+}
+
+const changeProposal = strictObject({
+  commissionBps: settingDefinitions.commission_bps.schema,
+  payoutIntervalDays: settingDefinitions.payout_interval_days.schema,
+})
+const changeConfirmation = strictObject({
+  id: z.uuid(),
+  code: z.string().regex(/^\d{6}$/, 'must be a six-digit code'),
+})
+const CODE_LIFETIME_SECONDS = 600
+const MAX_CODE_ATTEMPTS = 5
+
+interface PaymentSettingsActor {
+  email: string
+  emailVerified: boolean
+}
+
+function assertPaymentSettingsAdmin(
+  context: RequestContext,
+  actor: PaymentSettingsActor,
+): asserts context is Extract<RequestContext, { role: 'admin' }> {
+  if (
+    context.role !== 'admin' ||
+    !actor.emailVerified ||
+    actor.email.toLowerCase().endsWith('.invalid')
+  ) {
+    throw new ForbiddenError(
+      'A verified administrator email is required to change payment settings',
+    )
+  }
+}
+
+async function lockPaymentSettings(tx: Transaction): Promise<void> {
+  // Defaults have no rows to lock yet. Serialise proposals and all writes,
+  // including the first save, on the same transaction lock.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended('payment-settings', 0))`,
+  )
+}
+
+async function paymentSettingsRevision(tx: Transaction): Promise<string> {
+  const rows = await tx
+    .select({ key: platformSettings.key, version: sql<string>`xmin::text` })
+    .from(platformSettings)
+    .where(
+      inArray(platformSettings.key, ['commission_bps', 'payout_interval_days']),
+    )
+    .orderBy(platformSettings.key)
+  return JSON.stringify(rows)
+}
+
+export async function requestPaymentSettingsChange(
+  tx: Transaction,
+  context: RequestContext,
+  actor: PaymentSettingsActor,
+  input: unknown,
+  queue: JobQueue,
+  encryptionKey: Buffer,
+  ip?: string | null,
+) {
+  assertPaymentSettingsAdmin(context, actor)
+  const proposal = parseInput(
+    changeProposal,
+    input,
+    'Check the proposed payment settings',
+  )
+  await lockPaymentSettings(tx)
+  const now = new Date()
+  const requests = await consumeRateLimit(
+    tx,
+    {
+      key: `payment-settings:admin:${context.userId}`,
+      limit: 3,
+      windowSeconds: CODE_LIFETIME_SECONDS,
+    },
+    now,
+  )
+  if (!requests.allowed) {
+    throw new TooManyRequestsError(
+      'Too many codes requested. Try again in a few minutes.',
+      { resetAt: requests.resetAt },
+    )
+  }
+  const code = randomInt(0, 1_000_000).toString().padStart(6, '0')
+  const expiresAt = new Date(now.getTime() + CODE_LIFETIME_SECONDS * 1000)
+  await tx
+    .delete(paymentSettingChanges)
+    .where(eq(paymentSettingChanges.adminUserId, context.userId))
+  const [change] = await tx
+    .insert(paymentSettingChanges)
+    .values({
+      ...proposal,
+      adminUserId: context.userId,
+      email: actor.email,
+      revision: await paymentSettingsRevision(tx),
+      sealedCode: sealSecret(code, encryptionKey),
+      expiresAt,
+    })
+    .returning({ id: paymentSettingChanges.id })
+  const id = change!.id
+  await queueOtpEmail(tx, queue, encryptionKey, {
+    email: actor.email,
+    code,
+    expiresAt,
+    purpose: 'payment-settings',
+  })
+  await recordAuditEntry(tx, {
+    actorUserId: context.userId,
+    actorRole: context.role,
+    action: 'settings.payment_change_requested',
+    entityType: 'payment_setting_change',
+    entityId: id,
+    ip,
+  })
+  return { id, expiresAt }
+}
+
+export async function confirmPaymentSettingsChange(
+  tx: Transaction,
+  context: RequestContext,
+  actor: PaymentSettingsActor,
+  input: unknown,
+  encryptionKey: Buffer,
+  ip?: string | null,
+) {
+  assertPaymentSettingsAdmin(context, actor)
+  const { id, code } = parseInput(
+    changeConfirmation,
+    input,
+    'Check the confirmation code',
+  )
+  await lockPaymentSettings(tx)
+  const ownChange = and(
+    eq(paymentSettingChanges.id, id),
+    eq(paymentSettingChanges.adminUserId, context.userId),
+  )
+  const [change] = await tx
+    .select()
+    .from(paymentSettingChanges)
+    .where(ownChange)
+  if (!change || change.email !== actor.email)
+    return { status: 'unavailable' } as const
+  if (change.expiresAt.getTime() <= Date.now()) {
+    await tx.delete(paymentSettingChanges).where(ownChange)
+    return { status: 'unavailable' } as const
+  }
+  if (change.revision !== (await paymentSettingsRevision(tx))) {
+    await tx.delete(paymentSettingChanges).where(ownChange)
+    return { status: 'stale' } as const
+  }
+  const expected = openSecret(change.sealedCode, encryptionKey)
+  if (!timingSafeEqual(Buffer.from(expected), Buffer.from(code))) {
+    const attempts = change.attempts + 1
+    if (attempts >= MAX_CODE_ATTEMPTS) {
+      await tx.delete(paymentSettingChanges).where(ownChange)
+      return { status: 'unavailable' } as const
+    }
+    await tx.update(paymentSettingChanges).set({ attempts }).where(ownChange)
+    return { status: 'incorrect' } as const
+  }
+  await writeSetting(tx, context, 'commission_bps', change.commissionBps, ip)
+  await writeSetting(
+    tx,
+    context,
+    'payout_interval_days',
+    change.payoutIntervalDays,
+    ip,
+  )
+  await tx.delete(paymentSettingChanges).where(ownChange)
+  return { status: 'saved' } as const
 }
 
 /** The company details the storefront footer shows: all but the PAN. */
