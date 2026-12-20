@@ -10,6 +10,7 @@ import {
   registerLedgerJobs,
   registerNotificationJobs,
   registerOrderJobs,
+  registerPayoutJobs,
   registerRateLimitJobs,
   registerStorefrontCacheJobs,
   type ShiprocketConfig,
@@ -125,6 +126,7 @@ export async function startWorker(
     storage: createObjectStorage(options.storage),
   })
   await registerCartJobs(boss, { db })
+  await registerPayoutJobs(boss, db)
   await registerRateLimitJobs(boss, { db })
 
   return {

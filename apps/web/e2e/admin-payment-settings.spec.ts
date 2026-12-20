@@ -62,4 +62,21 @@ test('administrator confirms the payment split and payout cadence by email', asy
   await expect(split).toHaveValue(percent)
   await expect(cadence).toHaveValue(interval)
   await checkPage()
+
+  await page.goto('/admin/payouts')
+  const schedule = page.getByRole('region', { name: 'Payout schedule' })
+  await expect(schedule).toContainText(`Every ${interval} days`)
+  await expect(
+    schedule.getByText('Next scheduled batch preparation'),
+  ).toBeVisible()
+  const nextRun = schedule.locator('dl time')
+  await expect(nextRun).toContainText('IST')
+  await expect(nextRun).toHaveAttribute('datetime', /T03:30:00\.000Z$/)
+  const refresh = page.getByRole('button', { name: 'Refresh payouts' })
+  await refresh.focus()
+  await expect(refresh).toBeFocused()
+  await refresh.press('Enter')
+  await checkPage()
+  await page.emulateMedia({ colorScheme: 'light' })
+  await checkPage()
 })

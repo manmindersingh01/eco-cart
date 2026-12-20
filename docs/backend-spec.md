@@ -1694,6 +1694,10 @@ The admin list can filter by acknowledgement and seller on the same seller group
 
 ## Change log
 
+- Step 5 task 05 adds the durable payout schedule, batch preparation worker, and next-run display described in design section 5.9.
+  A minute job uses a locked schedule row and a unique cutoff per run to catch up after downtime.
+  Preparation writes reservations in one transaction, holds unsettled order amounts, and records automatic and administrator retries against the same run.
+
 - Step 5 task 04 adds email confirmation for the global payment split and payout cadence and ends seller-specific rates on new orders.
   Existing global settings and historical order amounts are preserved.
 

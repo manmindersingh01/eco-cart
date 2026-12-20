@@ -13,7 +13,7 @@ The order visibility work can start while the payout eligibility and cutoff deta
 | [02](02-product-seller-visibility.md) | Seller labels on product views | 00 | Complete |
 | [03](03-seller-acknowledgement.md) | Seller acknowledgement and operations follow-up | 00, 01 | Complete |
 | [04](04-verified-payment-settings.md) | Email OTP for payment split and payout cadence | 00 for rate policy | Complete |
-| [05](05-payout-scheduler.md) | Durable schedule, eligible batches and next run | 00, 04 | Planned |
+| [05](05-payout-scheduler.md) | Durable schedule, eligible batches and next run | 00, 04 | Complete |
 | [06](06-payout-execution.md) | Record and reconcile external payments | 00, 05 | Planned |
 | [07](07-integration-and-evidence.md) | Integrated verification and handover | 01-06 | Planned |
 

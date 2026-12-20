@@ -877,6 +877,23 @@ The ledger is append only.
 A seller's balance is the sum of their entries.
 A settlement statement is the CSV export of entries in a period, and a manual bank payment is recorded as a `payout` entry with the bank reference.
 A payout goes to the bank account on file and may not be more than the balance.
+
+The payout scheduler prepares batches for operations to pay externally.
+`payout_schedule` holds the single active cadence and next cutoff.
+The first cutoff is 09:00 India time on the date one, five or seven calendar days after setup or a confirmed cadence change.
+A missed schedule produces one catch-up batch at the latest due cutoff, then continues from that cutoff.
+`payout_runs` records each unique cutoff, preparation status, attempt count and retry time.
+`payout_batch_items` reserves a positive amount per seller for a run, with at most one active reservation per seller.
+Only administrators and the worker can access these records.
+
+Eligible order funds come from paid lines whose delivery and configured return window have passed by the cutoff, with an open return holding its entire line.
+Existing ledger balances follow the same rule.
+Debits and recorded refunds reduce available funds, and cancelled lines, sellers without a bank account, and non-positive balances produce no allocation.
+Positive adjustments posted by the cutoff can be included.
+A failed preparation retries after five minutes, then stays failed if the retry also fails.
+An administrator can queue the same failed run again.
+Preparation writes neither transfers nor ledger entries.
+Execution in the next task rechecks each reservation before recording the confirmed external transfer.
 TCS on sellers' sales (GST section 52) is not collected yet; when the client decides it, it becomes an entry type of its own, which balances and statements show with no other change.
 
 ### 5.10 Reviews

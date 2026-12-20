@@ -25,6 +25,7 @@ import {
 } from '../../lib/validation.ts'
 import { recordAuditEntry } from '../audit/service.ts'
 import { invalidateStorefront } from '../catalogue/storefront-cache.ts'
+import { setPayoutCadence } from '../ledger/payout-schedule.ts'
 import { queueOtpEmail } from '../notifications/service.ts'
 import { consumeRateLimit } from '../rate-limits/service.ts'
 import {
@@ -363,6 +364,10 @@ export async function confirmPaymentSettingsChange(
     'payout_interval_days',
     change.payoutIntervalDays,
     ip,
+  )
+  await setPayoutCadence(
+    tx,
+    parseSaved('payout_interval_days', change.payoutIntervalDays),
   )
   await tx.delete(paymentSettingChanges).where(ownChange)
   return { status: 'saved' } as const

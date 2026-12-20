@@ -34,4 +34,8 @@ The scheduler will default to five days, with 1 and 7 days available. This defau
 Keep existing admin permissions. Display one row per seller within each order, with pagination by order so each checkout stays together.
 Use explicit seller acknowledgement in task 03. Historical orders have no acknowledgement until a real action is recorded. Acknowledgement is independent of courier status.
 Start with the admin products/moderation views for task 02. Retain the public product seller label already in place.
-The payout briefs will settle batch cutoff, refund eligibility, existing balances and rollover details before scheduling or ledger changes.
+Task 05 uses 09:00 India time on the date one, five or seven days after setup or a cadence change, then repeats at that interval.
+After downtime, one batch uses the latest missed cutoff and the next run stays on cadence.
+Existing balances are eligible under the same paid, delivered and return-window checks as new balances.
+An open return holds the full affected line, debits reduce availability, and an existing reservation keeps a seller out of subsequent batches until reconciled.
+Each preparation failure gets one automatic retry after five minutes, then a manual retry of the same run becomes available.

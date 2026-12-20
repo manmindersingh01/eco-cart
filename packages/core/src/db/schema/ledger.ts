@@ -12,7 +12,13 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import { users } from './auth.ts'
-import { createdAt, paise, updatedAt, uuidPrimaryKey } from './columns.ts'
+import {
+  createdAt,
+  paise,
+  timestamptz,
+  updatedAt,
+  uuidPrimaryKey,
+} from './columns.ts'
 import { orderItems, orders, returnRequests } from './orders.ts'
 import {
   currentSellerId,
@@ -82,6 +88,92 @@ export const sellerLedgerEntries = pgTable(
       .where(sql`entry_type = 'payout'`),
     webSelect(sql`seller_id = ${currentSellerId} or ${fullAccess}`),
     webInsert(fullAccess),
+    workerPolicy(),
+  ],
+).enableRLS()
+
+const payoutAdmin = sql`current_setting('app.role', true) = 'admin'`
+
+/** The single durable clock for preparing seller payouts. */
+export const payoutSchedule = pgTable(
+  'payout_schedule',
+  {
+    id: integer('id').primaryKey(),
+    intervalDays: integer('interval_days').notNull(),
+    nextRunAt: timestamptz('next_run_at').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  () => [
+    check('payout_schedule_singleton', sql`id = 1`),
+    check('payout_schedule_interval', sql`interval_days in (1, 5, 7)`),
+    webSelect(payoutAdmin),
+    webUpdate(payoutAdmin),
+    workerPolicy(),
+  ],
+).enableRLS()
+
+export const payoutRuns = pgTable(
+  'payout_runs',
+  {
+    id: uuidPrimaryKey(),
+    cutoffAt: timestamptz('cutoff_at').notNull().unique(),
+    status: text('status', { enum: ['pending', 'prepared', 'failed'] })
+      .notNull()
+      .default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamptz('next_attempt_at'),
+    preparedAt: timestamptz('prepared_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      'payout_runs_status',
+      sql`status in ('pending', 'prepared', 'failed')`,
+    ),
+    check('payout_runs_attempts', sql`attempts >= 0`),
+    check(
+      'payout_runs_retry_state',
+      sql`(status = 'pending') = (next_attempt_at is not null)`,
+    ),
+    check(
+      'payout_runs_prepared_state',
+      sql`(status = 'prepared') = (prepared_at is not null)`,
+    ),
+    index('payout_runs_cutoff_at_id_idx').on(t.cutoffAt.desc(), t.id.desc()),
+    index('payout_runs_pending_attempt_idx')
+      .on(t.nextAttemptAt, t.id)
+      .where(sql`status = 'pending'`),
+    webSelect(payoutAdmin),
+    webUpdate(payoutAdmin),
+    workerPolicy(),
+  ],
+).enableRLS()
+
+/** A preparation reserves a seller's balance until operations reconciles it. */
+export const payoutBatchItems = pgTable(
+  'payout_batch_items',
+  {
+    id: uuidPrimaryKey(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => payoutRuns.id),
+    sellerId: uuid('seller_id')
+      .notNull()
+      .references(() => sellers.id),
+    amountPaise: paise('amount_paise').notNull(),
+    releasedAt: timestamptz('released_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check('payout_batch_items_amount', sql`amount_paise > 0`),
+    uniqueIndex('payout_batch_items_run_seller_idx').on(t.runId, t.sellerId),
+    uniqueIndex('payout_batch_items_open_seller_idx')
+      .on(t.sellerId)
+      .where(sql`released_at is null`),
+    webSelect(payoutAdmin),
     workerPolicy(),
   ],
 ).enableRLS()

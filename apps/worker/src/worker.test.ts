@@ -14,6 +14,7 @@ import {
   loadAuthConfig,
   loadNotificationConfig,
   loadStorageConfig,
+  PREPARE_PAYOUTS_QUEUE,
   QUEUES,
   REMOVE_EXPIRED_RATE_LIMITS_QUEUE,
   REMOVE_STALE_GUEST_CARTS_QUEUE,
@@ -58,7 +59,7 @@ test('starts the job queue against the database and stops cleanly', async () => 
   const worker = await startWorker(options())
   try {
     expect(await worker.boss.isInstalled()).toBe(true)
-    // The nightly clean-ups run in India time.
+    // The nightly clean-ups and payout polling run in India time.
     const schedules = await worker.boss.getSchedules()
     expect(
       schedules
@@ -66,6 +67,7 @@ test('starts the job queue against the database and stops cleanly', async () => 
           [
             REMOVE_STALE_GUEST_CARTS_QUEUE,
             REMOVE_EXPIRED_RATE_LIMITS_QUEUE,
+            PREPARE_PAYOUTS_QUEUE,
           ].includes(name),
         )
         .map(({ name, cron, timezone }) => ({ name, cron, timezone }))
@@ -74,6 +76,11 @@ test('starts the job queue against the database and stops cleanly', async () => 
       {
         name: REMOVE_STALE_GUEST_CARTS_QUEUE,
         cron: '30 3 * * *',
+        timezone: 'Asia/Kolkata',
+      },
+      {
+        name: PREPARE_PAYOUTS_QUEUE,
+        cron: '* * * * *',
         timezone: 'Asia/Kolkata',
       },
       {

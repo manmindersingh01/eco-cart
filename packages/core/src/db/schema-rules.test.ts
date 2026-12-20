@@ -72,8 +72,8 @@ async function columns(): Promise<
 }
 
 describe('schema rules', () => {
-  test('the database has all 48 tables from the design', async () => {
-    expect(await publicTables()).toHaveLength(48)
+  test('the database has all 51 tables from the design', async () => {
+    expect(await publicTables()).toHaveLength(51)
   })
 
   test('every table with buyer or seller data has row-level security', async () => {
