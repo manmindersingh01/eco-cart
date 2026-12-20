@@ -294,10 +294,21 @@ test('SO01 seller orders, isolation, cursors and invoice errors', async ({
           .parse(await result.json()).order.paymentState
       })
       .toBe('paid')
+    // Other browser tests share this seller and cancel orders of theirs
+    // (AO02), so the tab need not be empty; this order must not be in it.
     await seller.goto('/seller/orders?tab=cancelled')
+    // Once the list has loaded: its empty message, or its first order.
     await expect(
-      seller.getByRole('heading', { name: 'No orders in this status' }),
+      seller
+        .getByRole('heading', { name: 'No orders in this status' })
+        .or(seller.locator('h2 a[href^="/seller/orders/"]').first()),
     ).toBeVisible()
+    await expect(
+      seller.getByRole('link', {
+        name: `Order ${order.orderNumber}`,
+        exact: true,
+      }),
+    ).toHaveCount(0)
     await seller.goto('/seller/orders?tab=delivered')
     await expect(
       seller.getByRole('link', {
