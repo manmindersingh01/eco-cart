@@ -87,6 +87,18 @@ const definitions = {
     schema: z.boolean(),
     default: true,
   }),
+  dispatch_days: define({
+    description:
+      'Days a seller has to mark a confirmed order ready to ship, or dispatch it, counted in whole days in India: 2 means by the end of the day after tomorrow.',
+    schema: wholeNumber(1, 14),
+    default: 2,
+  }),
+  late_dispatch_cancel_days: define({
+    description:
+      'Days after the dispatch-by date before items still not dispatched are cancelled and the buyer is told; 0 cancels them as soon as the date passes.',
+    schema: wholeNumber(0, 14),
+    default: 1,
+  }),
   return_window_days: define({
     description:
       'Days after delivery during which a buyer may ask to return an item. Returns cannot be asked for until this is set.',

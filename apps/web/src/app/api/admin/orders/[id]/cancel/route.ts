@@ -2,6 +2,7 @@ import { cancelOrderAsAdmin } from '@ecokart/core'
 import { clientIp, handleErrors, readJsonBody } from '@/lib/api'
 import { getDatabase } from '@/lib/db'
 import { getJobQueue } from '@/lib/queue'
+import { getShiprocket } from '@/lib/shiprocket'
 import { requireAdmin } from '@/lib/request-context'
 import { getStorage } from '@/lib/storage'
 
@@ -17,7 +18,11 @@ export const POST = handleErrors(async (request: Request, route: Route) => {
   const input = await readJsonBody(request)
   const order = await cancelOrderAsAdmin(
     getDatabase(),
-    { queue: await getJobQueue(), photos: getStorage() },
+    {
+      queue: await getJobQueue(),
+      photos: getStorage(),
+      shiprocket: getShiprocket(),
+    },
     context,
     id,
     input,

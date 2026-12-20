@@ -53,7 +53,9 @@ import {
   refreshCourierTracking,
   requestCourierBooking,
 } from './courier.ts'
+import { cancelLateDispatches } from './deadlines.ts'
 import {
+  cancelOrderAsAdmin,
   cancelOwnOrder,
   dispatchLines,
   markShipmentDelivered,
@@ -247,6 +249,16 @@ const emailsTo = (email: string) =>
 
 const templatesTo = async (address: string) =>
   (await emailsTo(address)).map((mail) => mail.template)
+
+/** Moves an order's dispatch-by date into the past, by `days`. */
+const overdueBy = async (orderId: string, days: number) => {
+  await owner
+    .update(orders)
+    .set({ dispatchBy: sql`now() - ${days} * interval '1 day'` })
+    .where(eq(orders.id, orderId))
+}
+
+const cancelDeps = () => ({ queue, photos, shiprocket })
 
 /** The courier moves the parcel and Shiprocket tells our webhook. */
 const report = (awb: string, code: number, at?: Date) =>
@@ -812,4 +824,170 @@ test('a parcel id is never guessed into another seller’s label', async () => {
   await expect(
     getShippingLabel(web, storage, pune, randomUUID()),
   ).rejects.toThrow('There is no shipment with that id')
+})
+
+describe('dispatch deadlines', () => {
+  test('confirming an order sets the end of the second day after it, in India', async () => {
+    const { order } = await placed()
+    const { dispatchBy } = await orderRow(order.id)
+    // The end of a day in India is 18:30 UTC, two days after today there.
+    expect(dispatchBy!.getUTCHours() * 60 + dispatchBy!.getUTCMinutes()).toBe(
+      18 * 60 + 30,
+    )
+    const hours = (dispatchBy!.getTime() - Date.now()) / 3_600_000
+    expect(hours).toBeGreaterThan(48)
+    expect(hours).toBeLessThanOrEqual(72)
+    const sellerEmail = (await sellerAddress(pune.sellerId))!
+    const [news] = (await emailsTo(sellerEmail)).filter(
+      (mail) =>
+        mail.template === 'seller_new_order' &&
+        mail.payload.orderNumber === order.orderNumber,
+    )
+    expect(news!.payload.dispatchBy).toBe(dispatchBy!.toISOString())
+  })
+
+  test('an order nothing of which was dispatched in time is cancelled', async () => {
+    const { order, variants, email } = await placed()
+    // Within the day of grace nothing happens.
+    await overdueBy(order.id, 0.5)
+    expect(await cancelLateDispatches(worker, queue)).not.toContain(
+      order.orderNumber,
+    )
+    await overdueBy(order.id, 2)
+    expect(await cancelLateDispatches(worker, queue)).toContain(
+      order.orderNumber,
+    )
+    expect(await orderRow(order.id)).toMatchObject({ status: 'cancelled' })
+    expect(await stockOf(variants[0]!)).toBe(5)
+    const [cancelled] = (await emailsTo(email)).filter(
+      (mail) => mail.template === 'cancelled',
+    )
+    expect(cancelled!.payload.reason).toMatch(/did not dispatch it by/)
+    expect(await cancelLateDispatches(worker, queue)).not.toContain(
+      order.orderNumber,
+    )
+  })
+
+  test('only the late seller’s items are cancelled when another seller’s parcel has gone', async () => {
+    const { order, variants, email } = await placed({ from: [pune, bengaluru] })
+    await dispatchLines(web, { queue, photos }, pune, order.id, {
+      lineIds: await lineIdsOf(order.id, pune),
+      courierName: 'Delhivery',
+      trackingNumber: 'DLV5551234',
+    })
+    await overdueBy(order.id, 2)
+    expect(await cancelLateDispatches(worker, queue)).toContain(
+      order.orderNumber,
+    )
+    expect((await orderRow(order.id)).status).toBe('confirmed')
+    expect((await linesOf(order.id)).map((line) => line.status)).toEqual([
+      'dispatched',
+      'cancelled',
+    ])
+    expect(await stockOf(variants[1]!)).toBe(5)
+    const issued = await owner
+      .select({
+        sellerId: invoices.sellerId,
+        cancelledAt: invoices.cancelledAt,
+      })
+      .from(invoices)
+      .where(eq(invoices.orderId, order.id))
+    expect(
+      issued.map((invoice) => [invoice.sellerId, invoice.cancelledAt !== null]),
+    ).toEqual(
+      expect.arrayContaining([
+        [pune.sellerId, false],
+        [bengaluru.sellerId, true],
+      ]),
+    )
+    const [partial] = (await emailsTo(email)).filter(
+      (mail) => mail.template === 'cancelled',
+    )
+    expect(partial!.payload).toMatchObject({ partial: true })
+    // The parcel that went still completes the order.
+    const sent = (await linesOf(order.id))[0]!.shipmentId!
+    await markShipmentDelivered(web, { queue }, pune, sent)
+    expect((await orderRow(order.id)).status).toBe('completed')
+  })
+
+  test('items marked ready to ship are never cancelled for lateness', async () => {
+    const { order } = await placed()
+    await booked(order.id)
+    await overdueBy(order.id, 5)
+    expect(await cancelLateDispatches(worker, queue)).not.toContain(
+      order.orderNumber,
+    )
+    expect((await orderRow(order.id)).status).toBe('confirmed')
+  })
+})
+
+describe('cancelling until the courier collects it', () => {
+  test('the buyer cancels an order ready to ship, and its pickup goes too', async () => {
+    const { order, buyer, variants } = await placed()
+    const row = await booked(order.id)
+    const before = await withContext(web, buyer, (tx) =>
+      getBuyerOrder(tx, buyer, photos, order.id),
+    )
+    expect(before.canCancel).toBe(true)
+    await cancelOwnOrder(web, cancelDeps(), buyer, order.id, {
+      reason: 'Found it cheaper',
+    })
+    expect(await orderRow(order.id)).toMatchObject({ status: 'cancelled' })
+    expect((await shipmentRow(row.id)).status).toBe('cancelled')
+    expect(fake.orderOfAwb(row.trackingNumber!)!.cancelled).toBe(true)
+    expect(await stockOf(variants[0]!)).toBe(5)
+    const sellerEmail = (await sellerAddress(pune.sellerId))!
+    expect(
+      (await emailsTo(sellerEmail)).some(
+        (mail) =>
+          mail.template === 'seller_order_cancelled' &&
+          mail.payload.orderNumber === order.orderNumber,
+      ),
+    ).toBe(true)
+  })
+
+  test('not once the courier has collected it', async () => {
+    const { order, buyer } = await placed()
+    const row = await booked(order.id)
+    await report(row.trackingNumber!, 42)
+    const after = await withContext(web, buyer, (tx) =>
+      getBuyerOrder(tx, buyer, photos, order.id),
+    )
+    expect(after.canCancel).toBe(false)
+    await expect(
+      cancelOwnOrder(web, cancelDeps(), buyer, order.id, {}),
+    ).rejects.toThrow('already shipped')
+    expect((await orderRow(order.id)).status).toBe('confirmed')
+    expect(fake.orderOfAwb(row.trackingNumber!)!.cancelled).toBe(false)
+  })
+
+  test('nor when the courier collects it while the buyer is cancelling', async () => {
+    const { order, buyer } = await placed()
+    const row = await booked(order.id)
+    // Shiprocket refuses: the courier scanned the parcel a moment ago.
+    fake.failNext('/orders/cancel', 400, 'Order cannot be cancelled')
+    await expect(
+      cancelOwnOrder(web, cancelDeps(), buyer, order.id, {}),
+    ).rejects.toThrow('already collected part of this order')
+    expect((await orderRow(order.id)).status).toBe('confirmed')
+    expect((await shipmentRow(row.id)).status).toBe('dispatched')
+  })
+
+  test('an administrator can cancel it too, and a server without Shiprocket says so', async () => {
+    const { order } = await placed()
+    await booked(order.id)
+    await expect(
+      cancelOrderAsAdmin(
+        web,
+        { queue, photos, shiprocket: null },
+        admin,
+        order.id,
+        { reason: 'Out of stock' },
+      ),
+    ).rejects.toThrow(NotConfiguredError)
+    await cancelOrderAsAdmin(web, cancelDeps(), admin, order.id, {
+      reason: 'Out of stock',
+    })
+    expect((await orderRow(order.id)).status).toBe('cancelled')
+  })
 })

@@ -1662,7 +1662,18 @@ Their seller documentation was read that day (Flipkart's listing and order APIs,
    - the buyer: out for delivery (Shiprocket code 17, with the cash to keep ready), a failed delivery attempt (code 21, the courier tries again), and delivered (from `deliverParcel`, so a seller's own courier too);
    - the seller, at their business support email: a new order once it is confirmed, with their own lines (`onOrderConfirmed`), an order cancelled before dispatch (`cancelWholeOrder`, only for confirmed orders), and a parcel that comes back undelivered.
 
-Not built, and left for the client (design doc section 11): a dispatch-by date from the seller's handling time with automatic cancellation, and letting the buyer cancel a parcel that is ready to ship until the courier collects it.
+5. **A dispatch-by date** (migration `0049_order_dispatch_by`, `modules/orders/deadlines.ts`, added the same day at the project lead's request).
+   Confirming an order (`onOrderConfirmed`) sets `orders.dispatch_by` to the end of the `dispatch_days`th day after today in India, 2 by default, so an order confirmed on 20 December is due by the end of 22 December.
+   The seller's list, the seller's order page (with "Due today" and "Overdue"), the seller's new order email, the buyer's order ("Ships by 22 Dec"), and the administrator's order show it.
+   The `orders.cancel-late-dispatch` job runs at 7 and 37 minutes past each hour and cancels the lines still waiting `late_dispatch_cancel_days` after the date, 1 by default: the whole order through `cancelWholeOrder` when nothing in it was dispatched, otherwise only the late lines through `cancelLines`, which a parcel coming back undelivered now uses too.
+   `cancelLines` gives the stock back, reverses the lines' ledger entries, cancels the invoice of a seller with nothing left in the order, emails the seller and the buyer (a partial cancellation email), flags the refund or the cash not collected for the administrator, and completes the order if nothing else is on its way.
+   Both settings are in the administrator's settings page, under Dispatch.
+6. **Cancelling until the courier collects it.**
+   `canBeCancelled` now also accepts lines packed in a Shiprocket parcel the courier has not collected (`parcelsCancellableWithOrder`).
+   `cancelOwnOrder` and `cancelOrderAsAdmin` first cancel those pickups at Shiprocket, outside any transaction, then release them and cancel the order in one transaction; when Shiprocket refuses because the courier has the parcel, they answer 409 "The courier has already collected part of this order, so it can no longer be cancelled" and change nothing, and pickups already cancelled go back to the seller.
+   While a parcel is still being booked, cancelling answers that the seller is booking the courier, to try again in a minute.
+
+Not built: penalties for late dispatch, which are a commercial term for the client (design doc section 11).
 Shiprocket can also send the buyer its own SMS and WhatsApp updates; if they are switched on in its dashboard, its emails should stay off, so the buyer does not get two of each.
 
 ### Open points found in this step
@@ -1761,3 +1772,5 @@ Shiprocket can also send the buyer its own SMS and WhatsApp updates; if they are
   The design doc was updated in the same change (sections 1, 2, 3, 3.1, 5.2, 5.7, 6.3, 6.4, 8, 10, and 11).
 - 20 December 2026: Step 21 brought in line with the large Indian marketplaces, at the project lead's request: the packed size on each variant and needed to go on sale, one Ready to ship action with the parcel filled in, the buyer told it has shipped at pickup, and the buyer's and seller's order emails.
   The design doc was updated in the same change (sections 5.5, 5.7, 5.13, 6.2, 6.4, and 11).
+- 20 December 2026: Dispatch deadlines with automatic cancelling of late lines, and cancelling an order until the courier collects it, at the project lead's request; step 21 items 5 and 6.
+  The design doc was updated in the same change (sections 5.7, 5.13, 6.4, and 11).

@@ -14,7 +14,7 @@ import {
 
 /**
  * What the buyer can do with their order now: pay for an online order that
- * is still waiting, and cancel while nothing has been dispatched. The server
+ * is still waiting, and cancel until the courier has collected anything. The server
  * decides both; the page shows only what its answer allows.
  */
 export function OrderActions({
@@ -23,6 +23,7 @@ export function OrderActions({
   canPay,
   canCancel,
   paid,
+  pickupBooked = false,
 }: {
   orderId: string
   orderNumber: string
@@ -30,6 +31,8 @@ export function OrderActions({
   canCancel: boolean
   /** A paid order is refunded when cancelled, so the dialog says so. */
   paid: boolean
+  /** A courier pickup is booked, and is cancelled with the order. */
+  pickupBooked?: boolean
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState<'pay' | 'cancel' | null>(null)
@@ -95,11 +98,7 @@ export function OrderActions({
         {canCancel ? (
           <ConfirmationDialog
             title={`Cancel order ${orderNumber}?`}
-            description={
-              paid
-                ? 'Every item in this order is cancelled and goes back on sale. You paid online, so the full amount is refunded to the way you paid.'
-                : 'Every item in this order is cancelled and goes back on sale. This cannot be undone.'
-            }
+            description={`Every item in this order is cancelled and goes back on sale.${pickupBooked ? ' The courier pickup is cancelled too.' : ''} ${paid ? 'You paid online, so the full amount is refunded to the way you paid.' : 'This cannot be undone.'}`}
             trigger={busy === 'cancel' ? 'Cancelling...' : 'Cancel order'}
             confirmLabel="Yes, cancel order"
             dismissLabel="Keep order"

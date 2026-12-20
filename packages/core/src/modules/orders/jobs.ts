@@ -3,9 +3,13 @@ import type { PgBoss } from 'pg-boss'
 import type { Database } from '../../db/client.ts'
 import { withContext } from '../../db/context.ts'
 import { orders } from '../../db/schema/index.ts'
-import type { QueueDefinition } from '../../lib/queue.ts'
+import { jobQueueOf, type QueueDefinition } from '../../lib/queue.ts'
 import { failPayment } from '../payments/service.ts'
 import { getSetting } from '../settings/service.ts'
+import {
+  CANCEL_LATE_DISPATCH_QUEUE,
+  cancelLateDispatches,
+} from './deadlines.ts'
 import { cancelUnpaidOrder } from './service.ts'
 
 /*
@@ -84,4 +88,16 @@ export async function registerOrderJobs(
     }
   })
   await boss.schedule(EXPIRE_UNPAID_QUEUE, '*/5 * * * *')
+
+  // Dispatch deadlines (design doc 6.4).
+  const queue = jobQueueOf(boss)
+  await boss.work(CANCEL_LATE_DISPATCH_QUEUE, async () => {
+    const changed = await cancelLateDispatches(deps.db, queue)
+    if (changed.length > 0) {
+      console.info(
+        `Cancelled what was not dispatched in time: ${changed.join(', ')}`,
+      )
+    }
+  })
+  await boss.schedule(CANCEL_LATE_DISPATCH_QUEUE, '7,37 * * * *')
 }

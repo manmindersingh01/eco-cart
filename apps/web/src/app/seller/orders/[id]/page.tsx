@@ -60,6 +60,7 @@ async function Order({ params }: PageProps<'/seller/orders/[id]'>) {
         orderId={order.id}
         cod={order.paymentMethod === 'cod'}
         courierBooking={getShiprocket() !== null}
+        dispatchBy={order.dispatchBy?.toISOString() ?? null}
         lines={order.lines.map(
           ({ id: lineId, variantId, title, sku, quantity, status }) => ({
             id: lineId,

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { Transaction } from '../../db/client.ts'
 import {
   orderItems,
@@ -6,6 +6,7 @@ import {
   shipmentTrackingEvents,
 } from '../../db/schema/index.ts'
 import { courierOutcome } from '../../lib/shiprocket.ts'
+import { recordOrderEvent, type OrderActor, type OrderRow } from './service.ts'
 import {
   oneOf,
   SHIPMENT_STATUSES,
@@ -191,4 +192,104 @@ export async function parcelsAwaitingPickup(
       ),
     )
   return new Set(rows.map((row) => row.id))
+}
+
+/**
+ * Takes a parcel's lines back to waiting for dispatch, unlinked from it,
+ * and closes the parcel: its booking failed, or was cancelled before the
+ * courier collected it.
+ */
+export async function releaseParcel(
+  tx: Transaction,
+  order: OrderRow,
+  shipment: ShipmentRow,
+  change: {
+    status: 'booking_failed' | 'cancelled'
+    eventType: string
+    note: string
+    actor: OrderActor
+    failureReason?: string
+  },
+): Promise<void> {
+  await tx
+    .update(shipments)
+    .set({
+      status: change.status,
+      ...(change.status === 'cancelled' ? { cancelledAt: sql`now()` } : {}),
+      ...(change.failureReason ? { failureReason: change.failureReason } : {}),
+    })
+    .where(eq(shipments.id, shipment.id))
+  const released = await tx
+    .update(orderItems)
+    .set({ status: 'confirmed', shipmentId: null })
+    .where(
+      and(
+        eq(orderItems.shipmentId, shipment.id),
+        eq(orderItems.status, 'dispatched'),
+      ),
+    )
+    .returning({ id: orderItems.id })
+  for (const line of released) {
+    await recordOrderEvent(tx, {
+      orderId: order.id,
+      orderItemId: line.id,
+      actorUserId: change.actor.userId,
+      actorRole: change.actor.role,
+      eventType: change.eventType,
+      fromStatus: 'dispatched',
+      toStatus: 'confirmed',
+      note: change.note.slice(0, 1000),
+    })
+  }
+}
+
+/** The latest status code the courier reported for a parcel. */
+export async function latestStatusCode(
+  tx: Transaction,
+  shipmentId: string,
+): Promise<number | null> {
+  const [row] = await tx
+    .select({ statusCode: shipmentTrackingEvents.statusCode })
+    .from(shipmentTrackingEvents)
+    .where(
+      and(
+        eq(shipmentTrackingEvents.shipmentId, shipmentId),
+        sql`${shipmentTrackingEvents.statusCode} is not null`,
+      ),
+    )
+    .orderBy(
+      sql`${shipmentTrackingEvents.happenedAt} desc nulls last`,
+      desc(shipmentTrackingEvents.id),
+    )
+    .limit(1)
+  return row?.statusCode ?? null
+}
+
+/**
+ * The Shiprocket parcels of `orderIds` that can still be cancelled with
+ * their order: booked, and not yet collected by the courier.
+ */
+export async function parcelsCancellableWithOrder(
+  tx: Transaction,
+  orderIds: readonly string[],
+): Promise<Set<string>> {
+  if (orderIds.length === 0) return new Set()
+  const rows = await tx
+    .select()
+    .from(shipments)
+    .where(
+      and(
+        inArray(shipments.orderId, [...orderIds]),
+        eq(shipments.provider, 'shiprocket'),
+        eq(shipments.status, 'dispatched'),
+        isNull(shipments.pickedUpAt),
+      ),
+    )
+  const cancellable = new Set<string>()
+  for (const row of rows) {
+    if (canCancelCourierBooking(row, await latestStatusCode(tx, row.id))) {
+      cancellable.add(row.id)
+    }
+  }
+  return cancellable
 }

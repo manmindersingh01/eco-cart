@@ -252,9 +252,11 @@ export interface BuyerOrderView extends OrderTotals {
   paymentMethod: 'razorpay' | 'cod'
   paymentState: PaymentState
   paidAt: Date | null
+  /** When the sellers must have dispatched by; null until confirmed. */
+  dispatchBy: Date | null
   cancelledAt: Date | null
   cancelReason: string | null
-  /** True while no line has been dispatched. */
+  /** True until the courier has collected anything in the order. */
   canCancel: boolean
   shippingAddress: ShippingAddressSnapshot
   lines: OrderLineView[]
@@ -270,6 +272,8 @@ export interface SellerOrderView {
   placedAt: Date
   status: OrderStatus
   paymentMethod: 'razorpay' | 'cod'
+  /** The end of the day the seller must dispatch by. */
+  dispatchBy: Date | null
   buyerName: string
   /** The courier needs it. */
   buyerPhone: string
@@ -343,6 +347,7 @@ export interface AdminOrderView extends OrderTotals {
   needsRefund: boolean
   canCancel: boolean
   paidAt: Date | null
+  dispatchBy: Date | null
   cancelledAt: Date | null
   completedAt: Date | null
   cancelReason: string | null

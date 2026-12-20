@@ -191,7 +191,7 @@ export async function queueCancelledEmail(
     userId: to.userId,
     to: to.email,
     template: 'cancelled',
-    subject: cancelledSubject(order.orderNumber),
+    subject: cancelledSubject(order.orderNumber, order.partial),
     payload: order,
   })
 }

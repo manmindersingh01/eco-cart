@@ -17,6 +17,32 @@ export const PROGRESS: Record<OrderProgress, { label: string; tone: Tone }> = {
   cancelled: { label: 'Cancelled', tone: 'danger' },
 }
 
+/**
+ * A dispatch-by moment, the end of a day in India, as the day it falls on
+ * and how close it is: `overdue` once passed, `today` on its last day.
+ */
+export function dispatchDeadline(
+  dispatchBy: Date | string,
+  now: Date = new Date(),
+): { day: string; state: 'upcoming' | 'today' | 'overdue' } {
+  const end = new Date(dispatchBy).getTime()
+  const lastMoment = new Date(end - 1)
+  const indiaDay = new Intl.DateTimeFormat('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Asia/Kolkata',
+  })
+  return {
+    day: indiaDay.format(lastMoment),
+    state:
+      now.getTime() >= end
+        ? 'overdue'
+        : indiaDay.format(now) === indiaDay.format(lastMoment)
+          ? 'today'
+          : 'upcoming',
+  }
+}
+
 export const PAYMENT_STATE: Record<PaymentState, string> = {
   awaiting_payment: 'Not paid yet',
   paid: 'Paid online',

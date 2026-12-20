@@ -22,6 +22,7 @@ import { getDatabase } from '@/lib/db'
 import { formatIndianDate, formatInr, formatStatusLabel } from '@/lib/format'
 import {
   courierStatusLabel,
+  dispatchDeadline,
   lineStatusOf,
   PAYMENT_STATE,
   PROGRESS,
@@ -83,6 +84,19 @@ async function Order({
         <StatusBadge tone={PROGRESS[order.progress].tone}>
           {PROGRESS[order.progress].label}
         </StatusBadge>
+        {order.dispatchBy &&
+        order.status === 'confirmed' &&
+        order.lines.some((line) => line.status === 'confirmed') ? (
+          <StatusBadge
+            tone={
+              dispatchDeadline(order.dispatchBy).state === 'overdue'
+                ? 'danger'
+                : 'neutral'
+            }
+          >
+            Dispatch by {dispatchDeadline(order.dispatchBy).day}
+          </StatusBadge>
+        ) : null}
         <StatusBadge>
           {order.paymentState === 'paid' && order.paymentMethod === 'cod'
             ? 'Cash collected'

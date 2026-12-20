@@ -74,6 +74,8 @@ describe('GET /api/admin/settings', () => {
       'delivery_charge_paise',
       'free_delivery_threshold_paise',
       'cod_enabled',
+      'dispatch_days',
+      'late_dispatch_cancel_days',
       'return_window_days',
       'payment_timeout_minutes',
       'ai_daily_limit_platform',
@@ -82,6 +84,9 @@ describe('GET /api/admin/settings', () => {
       'company_details',
     ])
     expect(settings.find((s) => s.key === 'cod_enabled')?.source).toBe(
+      'default',
+    )
+    expect(settings.find((s) => s.key === 'dispatch_days')?.source).toBe(
       'default',
     )
   })

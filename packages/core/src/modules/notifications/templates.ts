@@ -208,8 +208,10 @@ export function renderDispatchedEmail(shipment: {
   return { text: lines.join('\n\n'), html: asHtml(lines) }
 }
 
-export function cancelledSubject(orderNumber: string): string {
-  return `Your EcoKart order ${orderNumber} is cancelled`
+export function cancelledSubject(orderNumber: string, partial = false): string {
+  return partial
+    ? `Items from your EcoKart order ${orderNumber} are cancelled`
+    : `Your EcoKart order ${orderNumber} is cancelled`
 }
 
 export function renderCancelledEmail(order: {
@@ -219,18 +221,23 @@ export function renderCancelledEmail(order: {
   cancelledBy: 'buyer' | 'ecokart'
   reason: string
   lines: { title: string; options: Record<string, string>; quantity: number }[]
+  partial?: boolean
   money: { kind: 'refund'; amountPaise: number } | { kind: 'nothing_charged' }
 }): { text: string; html: string } {
   const placed = orderDate.format(new Date(order.placedAt))
   const lines = [
     `Hello ${order.buyerName},`,
-    order.cancelledBy === 'buyer'
-      ? `As you asked, your order ${order.orderNumber}, placed on ${placed}, is cancelled.`
-      : `We are sorry: your order ${order.orderNumber}, placed on ${placed}, has been cancelled. Reason: ${order.reason}`,
+    order.partial
+      ? `We are sorry: these items from your order ${order.orderNumber}, placed on ${placed}, have been cancelled. The rest of the order carries on. Reason: ${order.reason}`
+      : order.cancelledBy === 'buyer'
+        ? `As you asked, your order ${order.orderNumber}, placed on ${placed}, is cancelled.`
+        : `We are sorry: your order ${order.orderNumber}, placed on ${placed}, has been cancelled. Reason: ${order.reason}`,
     order.lines.map(lineName).join('\n'),
     order.money.kind === 'refund'
       ? `We will refund ${rupees(order.money.amountPaise)} to the way you paid, and email you when the refund is made.`
-      : 'Nothing was charged for this order.',
+      : order.partial
+        ? 'You pay nothing for these items.'
+        : 'Nothing was charged for this order.',
   ]
   return { text: lines.join('\n\n'), html: asHtml(lines) }
 }
@@ -377,10 +384,15 @@ export function sellerNewOrderSubject(orderNumber: string): string {
   return `New EcoKart order ${orderNumber} to dispatch`
 }
 
+/** The day a dispatch-by moment falls on: the end of 22 Dec is 22 Dec. */
+const lastDay = (endOfDay: string) =>
+  orderDate.format(new Date(new Date(endOfDay).getTime() - 1))
+
 export function renderSellerNewOrderEmail(order: {
   orderNumber: string
   sellerName: string
   placedAt: string
+  dispatchBy?: string
   paymentMethod: 'razorpay' | 'cod'
   lines: {
     title: string
@@ -399,7 +411,9 @@ export function renderSellerNewOrderEmail(order: {
     order.paymentMethod === 'cod'
       ? 'The buyer pays cash on delivery.'
       : 'The buyer has paid online.',
-    'Pack it and dispatch it from Orders in your EcoKart seller portal, where you can book the pickup and print the label.',
+    order.dispatchBy
+      ? `Please mark it ready to ship by the end of ${lastDay(order.dispatchBy)}, from Orders in your EcoKart seller portal, where you book the pickup and print the label. Items not dispatched in time are cancelled.`
+      : 'Pack it and dispatch it from Orders in your EcoKart seller portal, where you can book the pickup and print the label.',
   ]
   return { text: lines.join('\n\n'), html: asHtml(lines) }
 }

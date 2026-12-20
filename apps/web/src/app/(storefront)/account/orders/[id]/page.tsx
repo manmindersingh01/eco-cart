@@ -23,6 +23,7 @@ import { getDatabase } from '@/lib/db'
 import { formatIndianDate } from '@/lib/format'
 import {
   courierStatusLabel,
+  dispatchDeadline,
   lineStatusOf,
   PAYMENT_STATE,
   PROGRESS,
@@ -94,6 +95,11 @@ async function OrderContent({
         </div>
         <p className="text-sm text-muted">
           Placed {formatIndianDate(order.placedAt, { includeTime: true })}
+          {order.dispatchBy &&
+          order.status === 'confirmed' &&
+          order.lines.some((line) => line.status === 'confirmed')
+            ? ` · Ships by ${dispatchDeadline(order.dispatchBy).day}`
+            : null}
         </p>
       </div>
 
@@ -110,6 +116,12 @@ async function OrderContent({
         canPay={awaitingPayment && order.paymentMethod === 'razorpay' && online}
         canCancel={order.canCancel}
         paid={order.paymentState === 'paid'}
+        pickupBooked={order.parcels.some(
+          (parcel) =>
+            parcel.provider === 'shiprocket' &&
+            parcel.status === 'dispatched' &&
+            !parcel.pickedUpAt,
+        )}
       />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">

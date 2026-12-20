@@ -27,6 +27,8 @@ export type AdminSetting = {
     | 'delivery_charge_paise'
     | 'free_delivery_threshold_paise'
     | 'cod_enabled'
+    | 'dispatch_days'
+    | 'late_dispatch_cancel_days'
     | 'return_window_days'
     | 'payment_timeout_minutes'
     | 'ai_daily_limit_platform'

@@ -82,6 +82,9 @@ export const orders = pgTable(
     buyerEmail: text('buyer_email'),
     placedAt: timestamptz('placed_at').notNull().defaultNow(),
     paidAt: timestamptz('paid_at'),
+    // When the order is confirmed: the sellers must mark their lines ready
+    // to ship, or dispatch them, before this moment (design doc 6.4).
+    dispatchBy: timestamptz('dispatch_by'),
     cancelledAt: timestamptz('cancelled_at'),
     completedAt: timestamptz('completed_at'),
     cancelReason: text('cancel_reason'),
@@ -95,6 +98,10 @@ export const orders = pgTable(
       t.id.desc(),
     ),
     index('orders_status_created_at_idx').on(t.status, t.createdAt, t.id),
+    // The job that cancels lines not dispatched in time.
+    index('orders_dispatch_by_idx')
+      .on(t.dispatchBy, t.id)
+      .where(sql`status = 'confirmed'`),
     // The administrators' list of every order, newest first.
     index('orders_created_at_idx').on(t.createdAt.desc(), t.id.desc()),
     check(

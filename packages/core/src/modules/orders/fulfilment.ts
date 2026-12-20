@@ -5,15 +5,18 @@ import { orderItems, orders, shipments } from '../../db/schema/index.ts'
 import {
   ConflictError,
   ForbiddenError,
+  NotConfiguredError,
   NotFoundError,
   ValidationError,
 } from '../../errors.ts'
 import { formatRupees } from '../../lib/money.ts'
 import type { JobQueue } from '../../lib/queue.ts'
+import { ShiprocketError, type Shiprocket } from '../../lib/shiprocket.ts'
 import { isUuid, parseInput } from '../../lib/validation.ts'
 import { recordAuditEntry } from '../audit/service.ts'
 import type { PhotoAddresses } from '../catalogue/products.ts'
 import { cancelInvoices } from '../invoices/service.ts'
+import { giveBackStock, lockStock } from '../catalogue/stock.ts'
 import { reverseSales } from '../ledger/service.ts'
 import {
   queueCancelledEmail,
@@ -29,10 +32,16 @@ import {
   refundedSoFar,
 } from '../payments/service.ts'
 import { refundRecord } from '../returns/types.ts'
-import { shipmentViewOf, type ShipmentRow } from './parcels.ts'
+import {
+  parcelsCancellableWithOrder,
+  releaseParcel,
+  shipmentViewOf,
+  type ShipmentRow,
+} from './parcels.ts'
 import {
   lockOrder,
   markOrderCancelled,
+  changeLineStatus,
   orderLines,
   queueSellersCancelledEmails,
   recordOrderEvent,
@@ -71,6 +80,11 @@ import {
 interface Deps {
   queue: JobQueue
   photos: PhotoAddresses
+  /**
+   * Cancels the pickups of an order cancelled while it is ready to ship;
+   * null or left out while courier booking is switched off.
+   */
+  shiprocket?: Shiprocket | null
 }
 
 const STATUS_WORDS: Record<string, string> = {
@@ -411,10 +425,19 @@ async function cancelBeforeDispatch(
   }
   const lines = await orderLines(tx, order.id)
   if (!canBeCancelled(order.status, lines)) {
+    const booking = await tx
+      .select({ id: shipments.id })
+      .from(shipments)
+      .where(
+        and(eq(shipments.orderId, order.id), eq(shipments.status, 'booking')),
+      )
+      .limit(1)
     throw new ConflictError(
       order.status === 'completed'
         ? `Order ${order.orderNumber} is already completed, so it cannot be cancelled`
-        : `Part of order ${order.orderNumber} has been dispatched, so it cannot be cancelled now`,
+        : booking.length > 0
+          ? `The seller is booking the courier for order ${order.orderNumber} right now; try again in a minute`
+          : `Part of order ${order.orderNumber} has already shipped, so it cannot be cancelled now`,
     )
   }
   await cancelWholeOrder(tx, queue, order, lines, actor, {
@@ -506,8 +529,201 @@ export async function cancelWholeOrder(
 }
 
 /**
- * The buyer cancels their own order before anything in it is dispatched:
- * `{ "reason"?: "Ordered the wrong size" }`.
+ * Before an order is cancelled, cancels at Shiprocket the pickups of its
+ * parcels the courier has not collected, outside any transaction, and
+ * returns their ids for the cancellation to release. Refuses, changing
+ * nothing, an order that cannot be cancelled, and one whose courier
+ * collected a parcel in the meantime.
+ */
+async function cancelPickupsOf(
+  db: Database,
+  deps: Deps,
+  context: RequestContext,
+  orderId: string,
+  actor: OrderActor,
+  mayAct: (tx: Transaction) => Promise<void> = async () => {},
+): Promise<string[]> {
+  const parcels = await withContext(db, systemFor(context), async (tx) => {
+    await mayAct(tx)
+    const [order] = await tx.select().from(orders).where(eq(orders.id, orderId))
+    if (!order) throw missingOrder()
+    const cancellable = await parcelsCancellableWithOrder(tx, [orderId])
+    if (
+      cancellable.size === 0 ||
+      !canBeCancelled(order.status, await orderLines(tx, orderId), cancellable)
+    ) {
+      // Nothing to cancel at Shiprocket; the cancellation says why not.
+      return []
+    }
+    return tx
+      .select()
+      .from(shipments)
+      .where(inArray(shipments.id, [...cancellable]))
+  })
+  if (parcels.length === 0) return []
+  if (!deps.shiprocket) {
+    throw new NotConfiguredError(
+      'Courier booking with Shiprocket is switched off here, so the pickup of this order cannot be cancelled; ask EcoKart',
+    )
+  }
+  const done: string[] = []
+  for (const parcel of parcels) {
+    try {
+      await deps.shiprocket.cancelOrder(parcel.providerOrderId!)
+      done.push(parcel.id)
+    } catch (error) {
+      // Pickups already cancelled go back to the seller, who books again.
+      await withContext(db, systemFor(context), async (tx) => {
+        const order = await lockOrder(tx, orderId)
+        await releasePickups(tx, order, done, actor)
+      })
+      if (error instanceof ShiprocketError && error.permanent) {
+        throw new ConflictError(
+          'The courier has already collected part of this order, so it can no longer be cancelled',
+        )
+      }
+      throw error
+    }
+  }
+  return done
+}
+
+/** Takes the lines of pickups cancelled at Shiprocket back to waiting. */
+async function releasePickups(
+  tx: Transaction,
+  order: OrderRow,
+  shipmentIds: readonly string[],
+  actor: OrderActor,
+): Promise<void> {
+  for (const id of shipmentIds) {
+    const [parcel] = await tx
+      .select()
+      .from(shipments)
+      .where(eq(shipments.id, id))
+      .for('update')
+    if (parcel?.status !== 'dispatched') continue
+    await releaseParcel(tx, order, parcel, {
+      status: 'cancelled',
+      eventType: 'courier_booking_cancelled',
+      note: `${parcel.courierName} ${parcel.trackingNumber ?? ''} pickup cancelled with the order`,
+      actor,
+    })
+  }
+}
+
+/**
+ * Cancels some lines of a locked order that carries on with the rest: a
+ * parcel the courier brought back undelivered, or a seller's lines not
+ * dispatched in time. Their stock comes back, what they earned their seller
+ * is taken back, a seller with nothing left in the order has their invoice
+ * cancelled, the sellers and the buyer are emailed, and an administrator is
+ * told what the buyer is owed for an online payment, or how much less cash
+ * the courier collects (`uncollectedPaise` when it is not just the lines'
+ * worth). The order completes once nothing else is on its way.
+ */
+export async function cancelLines(
+  tx: Transaction,
+  queue: JobQueue,
+  order: OrderRow,
+  lines: OrderItemRow[],
+  change: {
+    eventType: string
+    note: string
+    reason: string
+    sellerKind: 'cancelled' | 'returned'
+    ledgerWhy: string
+    invoiceReason: string
+    uncollectedPaise?: number
+  },
+): Promise<void> {
+  if (lines.length === 0) return
+  const actor: OrderActor = { role: 'system', userId: null }
+  await lockStock(
+    tx,
+    lines.map((line) => line.variantId),
+  )
+  await giveBackStock(tx, lines)
+  for (const line of lines) {
+    await changeLineStatus(tx, {
+      orderId: order.id,
+      lineId: line.id,
+      from: line.status,
+      to: 'cancelled',
+      actor,
+      eventType: change.eventType,
+      note: change.note,
+    })
+  }
+  await reverseSales(tx, order.id, order.orderNumber, {
+    lineIds: lines.map((line) => line.id),
+    why: change.ledgerWhy,
+  })
+  await queueSellersCancelledEmails(tx, queue, order, lines, {
+    kind: change.sellerKind,
+    reason: change.reason,
+  })
+  const after = await orderLines(tx, order.id)
+  for (const sellerId of new Set(lines.map((line) => line.sellerId))) {
+    if (
+      after
+        .filter((line) => line.sellerId === sellerId)
+        .every((line) => line.status === 'cancelled')
+    ) {
+      await cancelInvoices(tx, queue, {
+        orderId: order.id,
+        sellerId,
+        reason: change.invoiceReason,
+      })
+    }
+  }
+  const worth = lines.reduce(
+    (sum, line) => sum + line.lineTotalPaise - line.discountSharePaise,
+    0,
+  )
+  const paid = (await paymentsOfOrder(tx, order.id)).some(
+    (payment) =>
+      payment.provider === 'razorpay' && payment.status === 'captured',
+  )
+  if (order.paymentMethod === 'cod') {
+    await recordOrderEvent(tx, {
+      orderId: order.id,
+      actorRole: 'system',
+      eventType: 'payment_needs_review',
+      note: `${formatRupees(change.uncollectedPaise ?? worth)} of the cash on delivery will not be collected: ${change.note}`,
+    })
+  } else if (paid) {
+    await recordOrderEvent(tx, {
+      orderId: order.id,
+      actorRole: 'system',
+      eventType: 'payment_needs_refund',
+      note: `Refund ${formatRupees(worth)} to the buyer in the Razorpay dashboard: ${change.note}`,
+    })
+  }
+  if (order.buyerEmail) {
+    await queueCancelledEmail(
+      tx,
+      queue,
+      { userId: order.userId, email: order.buyerEmail },
+      {
+        orderNumber: order.orderNumber,
+        buyerName: order.buyerName,
+        placedAt: order.placedAt.toISOString(),
+        cancelledBy: 'ecokart',
+        reason: change.reason,
+        lines: lines.map(shipped),
+        partial: true,
+        money: paid
+          ? { kind: 'refund', amountPaise: worth }
+          : { kind: 'nothing_charged' },
+      },
+    )
+  }
+  await completeIfDone(tx, order, actor)
+}
+
+/**
+ * The buyer cancels their own order until the courier has collected
+ * anything in it: `{ "reason"?: "Ordered the wrong size" }`.
  */
 export async function cancelOwnOrder(
   db: Database,
@@ -525,20 +741,33 @@ export async function cancelOwnOrder(
     'Those cancellation details are not valid',
   )
   if (!isUuid(orderId)) throw missingOrder()
-  await withContext(db, systemFor(context), async (tx) => {
-    // Checked before taking the lock, so a guess at another buyer's order
-    // id says nothing and waits for nothing.
+  const actor: OrderActor = { role: 'buyer', userId: context.userId }
+  // Checked before anything else, so a guess at another buyer's order id
+  // says nothing and waits for nothing.
+  const mustOwn = async (tx: Transaction) => {
     const [own] = await tx
       .select({ id: orders.id })
       .from(orders)
       .where(and(eq(orders.id, orderId), eq(orders.userId, context.userId)))
     if (!own) throw missingOrder()
+  }
+  const cancelledPickups = await cancelPickupsOf(
+    db,
+    deps,
+    context,
+    orderId,
+    actor,
+    mustOwn,
+  )
+  await withContext(db, systemFor(context), async (tx) => {
+    await mustOwn(tx)
     const order = await lockOrder(tx, orderId)
+    await releasePickups(tx, order, cancelledPickups, actor)
     await cancelBeforeDispatch(
       tx,
       deps.queue,
       order,
-      { role: 'buyer', userId: context.userId },
+      actor,
       reason ?? 'Cancelled by the buyer',
     )
   })
@@ -548,8 +777,9 @@ export async function cancelOwnOrder(
 }
 
 /**
- * An administrator cancels an order before dispatch on the buyer's behalf,
- * for example when the seller cannot supply it: `{ "reason": "..." }`.
+ * An administrator cancels an order on the buyer's behalf until the
+ * courier has collected anything in it, for example when the seller cannot
+ * supply it: `{ "reason": "..." }`.
  */
 export async function cancelOrderAsAdmin(
   db: Database,
@@ -568,15 +798,18 @@ export async function cancelOrderAsAdmin(
     'Those cancellation details are not valid',
   )
   if (!isUuid(orderId)) throw missingOrder()
+  const actor: OrderActor = { role: 'admin', userId: context.userId }
+  const cancelledPickups = await cancelPickupsOf(
+    db,
+    deps,
+    context,
+    orderId,
+    actor,
+  )
   await withContext(db, systemFor(context), async (tx) => {
     const order = await lockOrder(tx, orderId)
-    await cancelBeforeDispatch(
-      tx,
-      deps.queue,
-      order,
-      { role: 'admin', userId: context.userId },
-      reason,
-    )
+    await releasePickups(tx, order, cancelledPickups, actor)
+    await cancelBeforeDispatch(tx, deps.queue, order, actor, reason)
     await recordAuditEntry(tx, {
       actorUserId: context.userId,
       actorRole: 'admin',

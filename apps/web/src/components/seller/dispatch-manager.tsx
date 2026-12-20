@@ -22,7 +22,7 @@ import { PackageSizeInputs } from '@/components/seller/package-size-fields'
 import { ApiError, apiRequest } from '@/lib/api-client'
 import { cx } from '@/lib/classes'
 import { formatIndianDate, formatInr } from '@/lib/format'
-import { courierStatusLabel } from '@/lib/order-display'
+import { courierStatusLabel, dispatchDeadline } from '@/lib/order-display'
 import {
   emptyPackageFields,
   packageFieldsOf,
@@ -75,10 +75,13 @@ export function DispatchManager({
   packageSizes,
   cod,
   courierBooking,
+  dispatchBy,
 }: {
   orderId: string
   lines: Line[]
   parcels: DispatchParcel[]
+  /** The end of the day the waiting items must be dispatched by. */
+  dispatchBy: string | null
   /** One unit of each variant as packed, from the listings, by variant id. */
   packageSizes: Record<string, PackageSize>
   cod: boolean
@@ -238,6 +241,9 @@ export function DispatchManager({
         </Notice>
       ) : null}
       {success ? <Notice tone="success" title={success} /> : null}
+      {available.length && dispatchBy ? (
+        <DeadlineNotice dispatchBy={dispatchBy} />
+      ) : null}
       {available.length ? (
         <form
           className="grid gap-4"
@@ -381,6 +387,33 @@ export function DispatchManager({
         </ul>
       ) : null}
     </Card>
+  )
+}
+
+/** When the waiting items must be ready to ship, and what happens after. */
+function DeadlineNotice({ dispatchBy }: { dispatchBy: string }) {
+  const { day, state } = dispatchDeadline(dispatchBy)
+  return (
+    <Notice
+      tone={
+        state === 'overdue'
+          ? 'danger'
+          : state === 'today'
+            ? 'warning'
+            : 'neutral'
+      }
+      title={
+        state === 'overdue'
+          ? `Overdue: these items were due by the end of ${day}`
+          : state === 'today'
+            ? `Dispatch these items today, ${day}`
+            : `Dispatch by the end of ${day}`
+      }
+    >
+      {state === 'overdue'
+        ? 'Mark them ready to ship, or record your own courier, now: items not dispatched soon after the deadline are cancelled and the buyer is told.'
+        : 'Mark them ready to ship, or record your own courier, by then. Items still not dispatched after the deadline are cancelled and the buyer is told.'}
+    </Notice>
   )
 }
 

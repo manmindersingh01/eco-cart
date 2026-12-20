@@ -1585,12 +1585,6 @@ const steps: Step[] = [
       )
       if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-')
         fail('the label is not a PDF')
-      const cancel = await buyer.post(
-        `/api/account/orders/${first.id}/cancel`,
-        {},
-      )
-      if (cancel.status !== 409)
-        fail(`cancelling a dispatched order answered ${describe(cancel)}`)
       const forged = await courierReports(parcel.awb, 42, 'not-the-token')
       if (forged.status !== 401)
         fail(`a webhook with a wrong token answered ${forged.status}`)
@@ -1607,17 +1601,30 @@ const steps: Step[] = [
         const answer = await courierReports(parcel.awb, code)
         if (answer.status !== 200)
           fail(`the courier's report ${code} answered ${answer.status}`)
+        if (code === 42) {
+          // Once the courier has it, the order can no longer be cancelled.
+          const cancel = await buyer.post(
+            `/api/account/orders/${first.id}/cancel`,
+            {},
+          )
+          if (cancel.status !== 409)
+            fail(`cancelling a shipped order answered ${describe(cancel)}`)
+        }
       }
-      const shippedEmail = await emailSentTo(emails.buyer, since, /on its way/i)
+      const shippedEmail = await emailSentTo(
+        emails.buyer,
+        since,
+        new RegExp(`${first.number} is on its way`),
+      )
       const outEmail = await emailSentTo(
         emails.buyer,
         since,
-        /out for delivery/i,
+        new RegExp(`${first.number} is out for delivery`),
       )
       const deliveredEmail = await emailSentTo(
         emails.buyer,
         since,
-        /is delivered/i,
+        new RegExp(`${first.number} is delivered`),
       )
       const delivered = expectStatus(
         await buyer.get(`/api/account/orders/${first.id}`),
@@ -1650,13 +1657,31 @@ const steps: Step[] = [
       if (text(returned, 'order.status') !== 'cancelled') {
         fail(`the returned order is ${text(returned, 'order.status')}`)
       }
+      // The third order: the buyer changes their mind while it is ready to
+      // ship, and the pickup is cancelled with it.
+      const third = await placeCashOrder()
+      const waiting = await bookPickup(third.id)
+      const cancelled = await buyer.post(
+        `/api/account/orders/${third.id}/cancel`,
+        { reason: 'Ordered by mistake' },
+      )
+      if (cancelled.status !== 200) {
+        fail(`cancelling while ready to ship answered ${describe(cancelled)}`)
+      }
+      if (text(cancelled, 'order.status') !== 'cancelled') {
+        fail(`the order is ${text(cancelled, 'order.status')} after cancelling`)
+      }
+      if (!courier.orderOfAwb(waiting.awb)?.cancelled) {
+        fail('the pickup was not cancelled at Shiprocket')
+      }
+
       const stockAfter = await stockNow()
       if (stockAfter !== stockBefore - 2) {
         fail(
           `stock went ${stockBefore} -> ${stockAfter}, expected only the delivered 2 sold`,
         )
       }
-      return `the seller got "${newOrderEmail}"; ${first.number} ready to ship with ${parcel.courier} (AWB ${parcel.awb}), the courier collects ${formatRupees(first.totalPaise)}, label downloaded; after pickup the buyer got "${shippedEmail}", "${outEmail}", and "${deliveredEmail}"; delivered and paid after ${reports} courier reports; ${second.number} came back and was cancelled; stock ${stockBefore} -> ${stockAfter}; a forged webhook got ${forged.status}`
+      return `the seller got "${newOrderEmail}"; ${first.number} ready to ship with ${parcel.courier} (AWB ${parcel.awb}), the courier collects ${formatRupees(first.totalPaise)}, label downloaded; after pickup the buyer got "${shippedEmail}", "${outEmail}", and "${deliveredEmail}"; delivered and paid after ${reports} courier reports; ${second.number} came back and was cancelled; ${third.number} was cancelled by the buyer while ready to ship, with its pickup; stock ${stockBefore} -> ${stockAfter}; a forged webhook got ${forged.status}`
     },
   },
   {

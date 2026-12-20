@@ -90,6 +90,8 @@ const labels: Record<SettingKey, string> = {
   delivery_charge_paise: 'Delivery charge',
   free_delivery_threshold_paise: 'Free delivery threshold',
   cod_enabled: 'Cash on delivery',
+  dispatch_days: 'Days to dispatch',
+  late_dispatch_cancel_days: 'Days before late items are cancelled',
   return_window_days: 'Return window in days',
   payment_timeout_minutes: 'Payment timeout',
   ai_daily_limit_platform: 'Platform daily AI limit',
@@ -659,6 +661,28 @@ export function SettingsEditor({ settings }: { settings: AdminSetting[] }) {
             initialSetting={setting}
             minimum={5}
             maximum={120}
+          />
+        ))}
+      </SettingSection>
+      <SettingSection
+        id="dispatch"
+        title="Dispatch"
+        description="Set how long sellers have to mark an order ready to ship or dispatch it, and how long after that items still not dispatched are cancelled and the buyer told."
+      >
+        {settingsFor(settings, 'dispatch_days').map((setting) => (
+          <WholeNumberEditor
+            key={setting.key}
+            initialSetting={setting}
+            minimum={1}
+            maximum={14}
+          />
+        ))}
+        {settingsFor(settings, 'late_dispatch_cancel_days').map((setting) => (
+          <WholeNumberEditor
+            key={setting.key}
+            initialSetting={setting}
+            minimum={0}
+            maximum={14}
           />
         ))}
       </SettingSection>

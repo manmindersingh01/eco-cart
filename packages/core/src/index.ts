@@ -591,6 +591,11 @@ export {
 } from './modules/orders/courier.ts'
 export { registerCourierJobs } from './modules/orders/courier-jobs.ts'
 export {
+  CANCEL_LATE_DISPATCH_QUEUE,
+  cancelLateDispatches,
+  dispatchDay,
+} from './modules/orders/deadlines.ts'
+export {
   courierOutcome,
   createShiprocket,
   loadShiprocketConfig,

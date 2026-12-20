@@ -1,0 +1,2 @@
+ALTER TABLE "orders" ADD COLUMN "dispatch_by" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "orders_dispatch_by_idx" ON "orders" USING btree ("dispatch_by","id") WHERE status = 'confirmed';

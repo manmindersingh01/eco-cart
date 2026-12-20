@@ -102,6 +102,8 @@ export const cancelledPayload = z.object({
   cancelledBy: z.enum(['buyer', 'ecokart']),
   reason: z.string(),
   lines: z.array(shippedLine).min(1),
+  /** Only these lines were cancelled; the rest of the order carries on. */
+  partial: z.boolean().optional(),
   /** What happens to the money. */
   money: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('refund'), amountPaise: z.number().int() }),
@@ -148,6 +150,8 @@ export const sellerNewOrderPayload = z.object({
   orderNumber: z.string(),
   sellerName: z.string(),
   placedAt: z.iso.datetime(),
+  /** The end of the day the seller must dispatch by. */
+  dispatchBy: z.iso.datetime().optional(),
   paymentMethod: z.enum(['razorpay', 'cod']),
   /** Only this seller's lines. */
   lines: z.array(emailLine).min(1),

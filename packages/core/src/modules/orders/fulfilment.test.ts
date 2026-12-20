@@ -685,7 +685,7 @@ describe('cancellation', () => {
       cancelOwnOrder(web, deps(), buyer.context, order.id, {}),
     ).rejects.toThrow(
       new ConflictError(
-        `Part of order ${order.orderNumber} has been dispatched, so it cannot be cancelled now`,
+        `Part of order ${order.orderNumber} has already shipped, so it cannot be cancelled now`,
       ),
     )
   })

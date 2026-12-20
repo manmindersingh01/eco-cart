@@ -655,6 +655,9 @@ orders
   shipping_address  jsonb  snapshot of the address at checkout
   buyer_name, buyer_phone, buyer_email   snapshots
   placed_at, paid_at, cancelled_at, completed_at
+  dispatch_by       timestamptz, set when the order is confirmed: the end of the day, in India,
+                    by which its sellers must mark their lines ready to ship or dispatch them
+  INDEX (dispatch_by, id) WHERE status = 'confirmed'   the job that cancels late lines
   cancel_reason     text
   created_at, updated_at
   INDEX (user_id, created_at DESC, id DESC)
@@ -993,7 +996,8 @@ platform_settings
   updated_by  uuid FK users, nullable
   updated_at
   keys: commission_bps, delivery_charge_paise, free_delivery_threshold_paise,
-        cod_enabled, return_window_days, payment_timeout_minutes, ai_daily_limit_platform,
+        cod_enabled, dispatch_days, late_dispatch_cancel_days, return_window_days,
+        payment_timeout_minutes, ai_daily_limit_platform,
         ai_daily_limit_seller, prohibited_terms, company_details
 
 content_pages
@@ -1161,7 +1165,14 @@ With their own courier, the seller enters the courier's name and tracking number
 
 Sellers are emailed at their business support email: about each new order once it is confirmed, with their own lines to pack, when an order of theirs is cancelled before dispatch, and when one of their parcels comes back undelivered.
 
-- Buyers can cancel an order while none of its lines are dispatched. Cancellation restores stock, reverses ledger entries, and for paid orders creates a refund task for the administrator.
+- Buyers, and administrators for them, can cancel an order until the courier has collected anything in it, as on other marketplaces: while every line waits for dispatch, or is packed in a Shiprocket parcel the courier has not collected (decided 20 December 2026).
+  Those pickups are cancelled at Shiprocket first, outside any transaction, and then the order is cancelled; if the courier collected a parcel in the meantime, Shiprocket refuses and the order stays as it was.
+  A parcel sent with the seller's own courier has gone, so it stops cancellation.
+  Cancellation restores stock, reverses ledger entries, tells the sellers, and for paid orders creates a refund task for the administrator.
+- Every confirmed order has a dispatch-by date: the end of the `dispatch_days`th day after it is confirmed, in India (2 by default), as the marketplaces give sellers a handling time (decided 20 December 2026).
+  The seller's order list and order page show it, with "Due today" and "Overdue", the seller's new order email names it, and the buyer sees the day it ships by.
+  Marking a line ready to ship, or recording the seller's own courier, meets it.
+  A job every half hour cancels lines still waiting `late_dispatch_cancel_days` after the date (1 by default): the whole order when nothing in it was dispatched, or only the late lines when another seller's parcel has gone, with the same stock, ledger, invoice, email, and refund steps as any cancellation.
 - Marking a shipment delivered sets the lines to `delivered`; when every line of an order is delivered or cancelled the order becomes `completed`.
   Only an administrator may mark a Shiprocket parcel delivered by hand, for example when the courier's report was lost.
 
@@ -1339,8 +1350,9 @@ When measurements show pressure, the steps are, in order, and none of them chang
 | Delivery phone | Open | An Indian mobile number, because couriers call or text the person receiving the parcel (backend spec, step 10) | Any phone number in international format |
 | Courier booking | Decided 19 December 2026 by the project lead, moving it forward from the later phase in quotation 4.0 | Shiprocket, with one EcoKart account: EcoKart's wallet pays the couriers, Shiprocket's courier rules choose the courier, and cash on delivery is paid into EcoKart's bank account. Sellers keep the option of their own courier. Switched off while the `SHIPROCKET_*` settings are blank. | Each seller's own Shiprocket account, or manual courier entry only |
 | Packed weight and size, and ready to ship | Decided 20 December 2026 by the project lead: follow the large Indian marketplaces | The packed weight and size are kept on each variant and needed to go on sale; the seller marks an order ready to ship with them filled in, which books the pickup; the buyer is told it has shipped when the courier collects it, and gets out for delivery, failed delivery, and delivered emails; sellers get new order and cancelled or returned emails | Weight and size typed at dispatch only |
-| Dispatch deadline | Open | Not built yet. The marketplaces give each order a dispatch-by date from the seller's handling time, show the orders close to it, and cancel orders not dispatched in time | No deadline, as now |
-| Buyer cancelling a parcel that is ready to ship | Open | Not allowed, as now: the buyer can cancel until the seller marks the order ready to ship. The marketplaces let the buyer cancel until the courier collects it, which needs the pickup cancelled at Shiprocket during the cancellation | Allow it until pickup |
+| Dispatch deadline | Decided 20 December 2026 by the project lead | A dispatch-by date at the end of the second day after confirmation (platform setting `dispatch_days`), shown to sellers, buyers, and administrators, and the lines still not dispatched a day later (`late_dispatch_cancel_days`) cancelled automatically. One handling time for the whole platform, as Meesho has; days are calendar days in India | A handling time per listing, as Flipkart and Amazon have; working days only |
+| Buyer cancelling a parcel that is ready to ship | Decided 20 December 2026 by the project lead | Allowed until the courier collects it, as on other marketplaces: the pickup is cancelled at Shiprocket with the order | Only until the seller marks it ready to ship |
+| Penalties for late dispatch | Open | None: the marketplaces charge sellers for late dispatch and cancellations, which is a commercial term for the client | A late-dispatch fee in the seller ledger |
 | A cash on delivery parcel sent with the seller's own courier | Open | Allowed, as before Shiprocket. The cash then reaches the seller while the ledger says EcoKart owes them the sale, so either cash on delivery orders must go through Shiprocket, or the ledger needs an entry for cash the seller collected | Require Shiprocket for cash on delivery |
 | Part of an order coming back undelivered | Open | Its lines are cancelled, stock and ledger are corrected, and the seller's invoice is cancelled when all their lines came back; the money is flagged in the order history for an administrator: a refund in the Razorpay dashboard for an online order, or less cash collected for cash on delivery. A partial refund outside a return has no screen yet. | A screen to record a partial refund of undelivered lines |
 

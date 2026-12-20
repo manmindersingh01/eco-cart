@@ -8,7 +8,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { ContentLoading } from '@/components/ui/page-loading'
 import { getDatabase } from '@/lib/db'
 import { formatIndianDate, formatInr } from '@/lib/format'
-import { LINE_STATUS } from '@/lib/order-display'
+import { dispatchDeadline, LINE_STATUS } from '@/lib/order-display'
 import { requireSellerPageContext } from '@/lib/page-auth'
 import { getStorage } from '@/lib/storage'
 
@@ -126,6 +126,12 @@ async function Orders({ searchParams }: PageProps<'/seller/orders'>) {
                         })}
                       </p>
                       <p className="mt-1 break-words">{order.buyerName}</p>
+                      {order.dispatchBy &&
+                      order.lines.some(
+                        (line) => line.status === 'confirmed',
+                      ) ? (
+                        <DispatchBy dispatchBy={order.dispatchBy} />
+                      ) : null}
                     </div>
                     <div>
                       <p className="text-sm text-muted">Your items total</p>
@@ -170,5 +176,20 @@ async function Orders({ searchParams }: PageProps<'/seller/orders'>) {
         </>
       )}
     </>
+  )
+}
+
+/** When the seller's waiting items must be dispatched, and how close it is. */
+function DispatchBy({ dispatchBy }: { dispatchBy: Date }) {
+  const { day, state } = dispatchDeadline(dispatchBy)
+  return (
+    <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+      <span>Dispatch by {day}</span>
+      {state === 'overdue' ? (
+        <StatusBadge tone="danger">Overdue</StatusBadge>
+      ) : state === 'today' ? (
+        <StatusBadge tone="warning">Due today</StatusBadge>
+      ) : null}
+    </p>
   )
 }

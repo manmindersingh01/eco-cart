@@ -42,6 +42,7 @@ import { getSellerNames } from '../sellers/service.ts'
 import {
   buyerParcelsOf,
   parcelsAwaitingPickup,
+  parcelsCancellableWithOrder,
   parcelsOf,
   shipmentViewOf,
 } from './parcels.ts'
@@ -111,14 +112,29 @@ export function progressOf(
   return sent.length > 0 ? 'partly_dispatched' : 'confirmed'
 }
 
-/** An order can be cancelled until any of its lines is dispatched. */
+/**
+ * An order can be cancelled until the courier has collected anything in
+ * it: every line not already cancelled still waits for dispatch, or is
+ * packed in a Shiprocket parcel the courier has not collected
+ * (`cancellable`, from `parcelsCancellableWithOrder`), as on other
+ * marketplaces. A parcel sent with the seller's own courier has gone.
+ */
 export function canBeCancelled(
   status: string,
-  lines: readonly { status: string }[],
+  lines: readonly { status: string; shipmentId?: string | null }[],
+  cancellable: ReadonlySet<string> = new Set(),
 ): boolean {
+  const open = lines.filter((line) => line.status !== 'cancelled')
   return (
     (status === 'pending_payment' || status === 'confirmed') &&
-    lines.every((line) => line.status === 'confirmed')
+    open.length > 0 &&
+    open.every(
+      (line) =>
+        line.status === 'confirmed' ||
+        (line.status === 'dispatched' &&
+          !!line.shipmentId &&
+          cancellable.has(line.shipmentId)),
+    )
   )
 }
 
@@ -349,9 +365,14 @@ export async function getBuyerOrder(
     paymentMethod: asMethod(order.paymentMethod),
     paymentState: paymentStateOf(order, payments),
     paidAt: order.paidAt,
+    dispatchBy: order.dispatchBy,
     cancelledAt: order.cancelledAt,
     cancelReason: order.cancelReason,
-    canCancel: canBeCancelled(order.status, lines),
+    canCancel: canBeCancelled(
+      order.status,
+      lines,
+      await parcelsCancellableWithOrder(tx, [order.id]),
+    ),
     ...totalsOf(order),
     shippingAddress: order.shippingAddress,
     lines: await lineViews(tx, photos, lines),
@@ -408,6 +429,7 @@ async function sellerOrderViews(
       placedAt: order.placedAt,
       status: asStatus(order.status),
       paymentMethod: asMethod(order.paymentMethod),
+      dispatchBy: order.dispatchBy,
       buyerName: order.buyerName,
       buyerPhone: order.buyerPhone,
       shippingAddress: order.shippingAddress,
@@ -633,8 +655,13 @@ export async function getAdminOrder(
     paymentMethod: asMethod(order.paymentMethod),
     paymentState: paymentStateOf(order, payments),
     needsRefund: needsRefundOf(order, payments),
-    canCancel: canBeCancelled(order.status, lines),
+    canCancel: canBeCancelled(
+      order.status,
+      lines,
+      await parcelsCancellableWithOrder(tx, [order.id]),
+    ),
     paidAt: order.paidAt,
+    dispatchBy: order.dispatchBy,
     cancelledAt: order.cancelledAt,
     completedAt: order.completedAt,
     cancelReason: order.cancelReason,

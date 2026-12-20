@@ -19,6 +19,7 @@ import {
   queueSellerOrderCancelledEmail,
 } from '../notifications/service.ts'
 import { getSellerContacts } from '../sellers/service.ts'
+import { getSetting } from '../settings/service.ts'
 
 /*
  * Orders (design doc 5.7). Checkout creates them (backend spec step 12), and
@@ -189,6 +190,16 @@ export async function onOrderConfirmed(
   order: OrderRow,
   items: OrderItemRow[],
 ): Promise<void> {
+  // The sellers have until the end of the `dispatch_days`th day after today,
+  // in India, to mark their lines ready to ship or dispatch them.
+  const days = await getSetting(tx, 'dispatch_days')
+  const [deadline] = await tx
+    .update(orders)
+    .set({
+      dispatchBy: sql`(date_trunc('day', now() at time zone 'Asia/Kolkata') + ${days + 1} * interval '1 day') at time zone 'Asia/Kolkata'`,
+    })
+    .where(eq(orders.id, order.id))
+    .returning({ dispatchBy: orders.dispatchBy })
   await recordSales(
     tx,
     order.orderNumber,
@@ -253,6 +264,7 @@ export async function onOrderConfirmed(
         orderNumber: order.orderNumber,
         sellerName: seller.displayName,
         placedAt: order.placedAt.toISOString(),
+        dispatchBy: deadline!.dispatchBy!.toISOString(),
         paymentMethod: order.paymentMethod === 'cod' ? 'cod' : 'razorpay',
         lines: own.map((item) => ({
           title: item.title,

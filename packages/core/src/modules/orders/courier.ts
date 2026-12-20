@@ -29,7 +29,6 @@ import {
   NotSignedInError,
   ValidationError,
 } from '../../errors.ts'
-import { formatRupees } from '../../lib/money.ts'
 import type { JobQueue, QueueDefinition } from '../../lib/queue.ts'
 import {
   buyerMilestone,
@@ -50,32 +49,31 @@ import { stateName } from '../../lib/states.ts'
 import type { ObjectStorage } from '../../lib/storage.ts'
 import { isUuid, parseInput } from '../../lib/validation.ts'
 import { recordAuditEntry } from '../audit/service.ts'
-import { giveBackStock, lockStock } from '../catalogue/stock.ts'
 import type { PhotoAddresses } from '../catalogue/products.ts'
-import { cancelInvoices } from '../invoices/service.ts'
-import { reverseSales } from '../ledger/service.ts'
 import {
   queueCourierProgressEmail,
   queueDispatchedEmail,
 } from '../notifications/service.ts'
-import { paymentsOfOrder } from '../payments/service.ts'
 import {
   getPickupDetails,
   type SellerPickupDetails,
 } from '../sellers/service.ts'
 import { getSetting } from '../settings/service.ts'
 import {
+  cancelLines,
   cancelWholeOrder,
-  completeIfDone,
   deliverParcel,
   shipped,
 } from './fulfilment.ts'
-import { canCancelCourierBooking, type ShipmentRow } from './parcels.ts'
 import {
-  changeLineStatus,
+  canCancelCourierBooking,
+  latestStatusCode,
+  releaseParcel,
+  type ShipmentRow,
+} from './parcels.ts'
+import {
   lockOrder,
   orderLines,
-  queueSellersCancelledEmails,
   recordOrderEvent,
   type OrderActor,
   type OrderItemRow,
@@ -763,55 +761,6 @@ async function failBooking(
   })
 }
 
-/**
- * Takes a parcel's lines back to waiting for dispatch, unlinked from it,
- * and closes the parcel: its booking failed, or was cancelled before the
- * courier collected it.
- */
-async function releaseParcel(
-  tx: Transaction,
-  order: OrderRow,
-  shipment: ShipmentRow,
-  change: {
-    status: 'booking_failed' | 'cancelled'
-    eventType: string
-    note: string
-    actor: OrderActor
-    failureReason?: string
-  },
-): Promise<void> {
-  await tx
-    .update(shipments)
-    .set({
-      status: change.status,
-      ...(change.status === 'cancelled' ? { cancelledAt: sql`now()` } : {}),
-      ...(change.failureReason ? { failureReason: change.failureReason } : {}),
-    })
-    .where(eq(shipments.id, shipment.id))
-  const released = await tx
-    .update(orderItems)
-    .set({ status: 'confirmed', shipmentId: null })
-    .where(
-      and(
-        eq(orderItems.shipmentId, shipment.id),
-        eq(orderItems.status, 'dispatched'),
-      ),
-    )
-    .returning({ id: orderItems.id })
-  for (const line of released) {
-    await recordOrderEvent(tx, {
-      orderId: order.id,
-      orderItemId: line.id,
-      actorUserId: change.actor.userId,
-      actorRole: change.actor.role,
-      eventType: change.eventType,
-      fromStatus: 'dispatched',
-      toStatus: 'confirmed',
-      note: change.note.slice(0, 1000),
-    })
-  }
-}
-
 /* Cancelling a booking. */
 
 /**
@@ -910,27 +859,6 @@ export async function cancelCourierBooking(
     },
   )
   return { orderId: shipment.orderId }
-}
-
-async function latestStatusCode(
-  tx: Transaction,
-  shipmentId: string,
-): Promise<number | null> {
-  const [row] = await tx
-    .select({ statusCode: shipmentTrackingEvents.statusCode })
-    .from(shipmentTrackingEvents)
-    .where(
-      and(
-        eq(shipmentTrackingEvents.shipmentId, shipmentId),
-        sql`${shipmentTrackingEvents.statusCode} is not null`,
-      ),
-    )
-    .orderBy(
-      sql`${shipmentTrackingEvents.happenedAt} desc nulls last`,
-      desc(shipmentTrackingEvents.id),
-    )
-    .limit(1)
-  return row?.statusCode ?? null
 }
 
 /** A short-lived link to the parcel's shipping label, for its seller or an administrator. */
@@ -1192,64 +1120,17 @@ async function returnParcel(
     return
   }
 
-  await lockStock(
-    tx,
-    back.map((line) => line.variantId),
-  )
-  await giveBackStock(tx, back)
-  for (const line of back) {
-    await changeLineStatus(tx, {
-      orderId: order.id,
-      lineId: line.id,
-      from: 'dispatched',
-      to: 'cancelled',
-      actor: SYSTEM_ACTOR,
-      eventType: 'returned_to_seller',
-      note,
-    })
-  }
-  await reverseSales(tx, order.id, order.orderNumber, {
-    lineIds: back.map((line) => line.id),
-    why: 'not delivered: the parcel came back to the seller',
+  await cancelLines(tx, queue, order, back, {
+    eventType: 'returned_to_seller',
+    note,
+    reason:
+      'The courier could not deliver them and brought them back to the seller',
+    sellerKind: 'returned',
+    ledgerWhy: 'not delivered: the parcel came back to the seller',
+    invoiceReason:
+      'Not delivered: the courier returned the parcel to the seller',
+    uncollectedPaise: shipment.collectPaise ?? undefined,
   })
-  await queueSellersCancelledEmails(tx, queue, order, back, {
-    kind: 'returned',
-    reason: note,
-  })
-  const sellerLeft = rest.some((line) => line.sellerId === shipment.sellerId)
-  if (!sellerLeft) {
-    await cancelInvoices(tx, queue, {
-      orderId: order.id,
-      sellerId: shipment.sellerId,
-      reason: 'Not delivered: the courier returned the parcel to the seller',
-    })
-  }
-  const worth = back.reduce(
-    (sum, line) => sum + line.lineTotalPaise - line.discountSharePaise,
-    0,
-  )
-  if (order.paymentMethod === 'cod') {
-    await recordOrderEvent(tx, {
-      orderId: order.id,
-      actorRole: 'system',
-      eventType: 'payment_needs_review',
-      note: `${formatRupees(shipment.collectPaise ?? worth)} of the cash on delivery was not collected: ${note}`,
-    })
-  } else {
-    const paid = (await paymentsOfOrder(tx, order.id)).some(
-      (payment) =>
-        payment.provider === 'razorpay' && payment.status === 'captured',
-    )
-    if (paid) {
-      await recordOrderEvent(tx, {
-        orderId: order.id,
-        actorRole: 'system',
-        eventType: 'payment_needs_refund',
-        note: `Refund ${formatRupees(worth)} to the buyer in the Razorpay dashboard: ${note}`,
-      })
-    }
-  }
-  await completeIfDone(tx, order, SYSTEM_ACTOR)
 }
 
 /* The webhook and the refresh job. */
