@@ -74,6 +74,12 @@ async function newProduct(): Promise<ProductView> {
           pricePaise: 34_900,
           mrpPaise: 39_900,
           stock: 40,
+          packageSize: {
+            weightGrams: 450,
+            lengthCm: 22,
+            breadthCm: 12,
+            heightCm: 8,
+          },
         },
         {
           sku: 'JB-GRN',
@@ -81,6 +87,12 @@ async function newProduct(): Promise<ProductView> {
           pricePaise: 34_900,
           mrpPaise: 39_900,
           stock: 25,
+          packageSize: {
+            weightGrams: 450,
+            lengthCm: 22,
+            breadthCm: 12,
+            heightCm: 8,
+          },
         },
       ],
     }),

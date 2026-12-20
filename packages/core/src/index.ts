@@ -239,12 +239,14 @@ export type {
   ImageView,
   NewProduct,
   NewVariant,
+  PackageSize,
   ProductStatus,
   ProductSummary,
   ProductView,
   VariantView,
   VideoView,
 } from './modules/catalogue/types.ts'
+export { MAX_PACKAGE_CM, MAX_PACKAGE_GRAMS } from './modules/catalogue/types.ts'
 export {
   createImport,
   createImportUpload,

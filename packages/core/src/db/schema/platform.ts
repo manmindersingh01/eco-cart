@@ -85,7 +85,7 @@ export const emailOutbox = pgTable(
     index('email_outbox_status_created_at_idx').on(t.status, t.createdAt),
     check(
       'email_outbox_template_check',
-      sql`template in ('otp', 'order_placed', 'payment_received', 'dispatched', 'cancelled', 'refund_recorded', 'seller_application')`,
+      sql`template in ('otp', 'order_placed', 'payment_received', 'dispatched', 'cancelled', 'refund_recorded', 'seller_application', 'out_for_delivery', 'delivery_attempted', 'delivered', 'seller_new_order', 'seller_order_cancelled')`,
     ),
     check(
       'email_outbox_status_check',

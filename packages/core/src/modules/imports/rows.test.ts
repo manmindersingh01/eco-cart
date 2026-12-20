@@ -155,6 +155,43 @@ describe('normalizeRow', () => {
     })
   })
 
+  test('reads the packed size, in kilograms and centimetres, all four or none', () => {
+    const packed: Record<string, ImportField> = {
+      ...mapping,
+      'Package weight (kg)': 'packageWeightKg',
+      'Length (cm)': 'packageLengthCm',
+      'Width (cm)': 'packageBreadthCm',
+      'Height (cm)': 'packageHeightCm',
+    }
+    const size = {
+      'Package weight (kg)': '0.12',
+      'Length (cm)': '9',
+      'Width (cm)': '6',
+      'Height (cm)': '3',
+    }
+    const row = normalizeRow(soap(size), packed, lookups)
+    expect(row.ok && row.product.variants[0]).toEqual({
+      sku: 'NTS-100',
+      pricePaise: 14_900,
+      mrpPaise: 19_900,
+      stock: 1200,
+      packageSize: { weightGrams: 120, lengthCm: 9, breadthCm: 6, heightCm: 3 },
+    })
+    expect(
+      normalizeRow(
+        soap({ ...size, 'Height (cm)': '', 'Package weight (kg)': '120 g' }),
+        packed,
+        lookups,
+      ),
+    ).toEqual({
+      ok: false,
+      issues: [
+        '"Package weight (kg)" must be kilograms from 0.001 to 100, such as 0.75',
+        'Give the package weight, length, breadth, and height together, or leave all four empty',
+      ],
+    })
+  })
+
   test('finds a category by its full path when its name is not unique', () => {
     const byPath = normalizeRow(
       soap({ Category: 'home & kitchen > Kitchen & Dining > bamboo' }),

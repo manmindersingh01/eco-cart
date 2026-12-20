@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createWriteStream } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 
 export async function pollUntil<T>(
@@ -16,11 +17,17 @@ export async function pollUntil<T>(
   throw new Error(`Timed out waiting for ${description}`)
 }
 
+/**
+ * Starts a Node.js child. `logFile`, when given, receives everything it
+ * prints, so a run's web server and worker can be read after a failure;
+ * `output()` keeps only the end, for startup errors.
+ */
 export function startNode(
   file: string,
   args: string[],
   env: NodeJS.ProcessEnv,
   cwd: string,
+  logFile?: string,
 ) {
   const child = spawn(process.execPath, [file, ...args], {
     cwd,
@@ -28,12 +35,15 @@ export function startNode(
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     detached: process.platform !== 'win32',
   })
+  const log = logFile ? createWriteStream(logFile, { flags: 'a' }) : null
   let output = ''
   for (const stream of [child.stdout, child.stderr]) {
     stream?.on('data', (chunk: Buffer) => {
+      log?.write(chunk)
       output = (output + chunk.toString()).slice(-24_000)
     })
   }
+  child.once('exit', () => log?.end())
   const exited = new Promise<number>((resolve) => {
     child.once('error', () => resolve(1))
     child.once('exit', (code) => resolve(code ?? 1))

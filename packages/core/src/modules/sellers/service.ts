@@ -1031,3 +1031,28 @@ export async function getPickupDetails(
     .where(eq(sellers.id, sellerId))
   return row ?? null
 }
+
+/** Where a seller's order emails go: their business email (step 21). */
+export interface SellerContact {
+  ownerUserId: string
+  displayName: string
+  supportEmail: string
+}
+
+/** The order email contacts of the sellers among `ids`, by id. */
+export async function getSellerContacts(
+  tx: Transaction,
+  ids: readonly string[],
+): Promise<Map<string, SellerContact>> {
+  if (ids.length === 0) return new Map()
+  const rows = await tx
+    .select({
+      id: sellers.id,
+      ownerUserId: sellers.ownerUserId,
+      displayName: sellers.displayName,
+      supportEmail: sellers.supportEmail,
+    })
+    .from(sellers)
+    .where(inArray(sellers.id, [...new Set(ids)]))
+  return new Map(rows.map(({ id, ...contact }) => [id, contact]))
+}

@@ -44,6 +44,12 @@ export async function createCatalogueProduct(page: Page, categoryId: string) {
           pricePaise: 10000,
           mrpPaise: 12000,
           stock: 20,
+          packageSize: {
+            weightGrams: 300,
+            lengthCm: 20,
+            breadthCm: 20,
+            heightCm: 8,
+          },
         },
       ],
     },

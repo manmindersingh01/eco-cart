@@ -166,6 +166,9 @@ export const shipments = pgTable(
     // Why a booking failed, for the seller.
     failureReason: text('failure_reason'),
     dispatchedAt: timestamptz('dispatched_at').notNull().defaultNow(),
+    // When the courier collected a Shiprocket parcel; the buyer is told it
+    // has shipped then, as on other marketplaces.
+    pickedUpAt: timestamptz('picked_up_at'),
     deliveredAt: timestamptz('delivered_at'),
     cancelledAt: timestamptz('cancelled_at'),
     returnedAt: timestamptz('returned_at'),

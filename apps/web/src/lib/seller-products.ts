@@ -1,4 +1,6 @@
+import type { PackageSize } from '@ecokart/core'
 import { parseRupeesToPaise, parseWholeNumber } from './admin-settings'
+import { parsePackageSize, type PackageSizeFields } from './package-size'
 
 export const SKU_INPUT_PATTERN = '[A-Za-z0-9][A-Za-z0-9._\\/\\-]{0,63}'
 
@@ -59,6 +61,8 @@ export type VariantFormValue = {
   mrpRupees: string
   stock: string
   isActive: boolean
+  /** One unit as packed for the courier, needed to go on sale. */
+  packageSize: PackageSizeFields
 }
 
 export type ProductFormValues = {
@@ -91,6 +95,7 @@ export type ProductInput = {
     mrpPaise: number
     stock: number
     isActive: boolean
+    packageSize: PackageSize | null
   }>
 }
 
@@ -266,6 +271,12 @@ export function serialiseProduct(
       issues.push(`variants.${index}.stock must be at most 1000000`)
     if (price.ok && mrp.ok && mrp.value < price.value)
       issues.push(`variants.${index}.mrpPaise must be at least pricePaise`)
+    // Needed to go on sale, as on other marketplaces, so asked for up front.
+    const packageSize = parsePackageSize(variant.packageSize, {
+      path: `variants.${index}.packageSize`,
+      required: true,
+    })
+    if (!packageSize.ok) issues.push(...packageSize.issues)
     return {
       sku,
       options: mapOptionValues(optionNames, variant.optionValues),
@@ -273,6 +284,7 @@ export function serialiseProduct(
       mrpPaise: mrp.ok ? mrp.value : 0,
       stock: stock.ok ? stock.value : 0,
       isActive: variant.isActive,
+      packageSize: packageSize.ok ? packageSize.value : null,
     }
   })
 

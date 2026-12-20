@@ -30,7 +30,7 @@ import {
 } from '../../lib/pagination.ts'
 import { qualified } from '../../lib/sql.ts'
 import { isUuid } from '../../lib/validation.ts'
-import type { PhotoAddresses } from '../catalogue/products.ts'
+import { getPackageSizes, type PhotoAddresses } from '../catalogue/products.ts'
 import { listOrderInvoices } from '../invoices/service.ts'
 import {
   hasCapturedOnlinePayment,
@@ -493,6 +493,12 @@ export async function getSellerOrder(
   return {
     ...view!,
     parcels: await parcelsOf(tx, order.id, { sellerId: context.sellerId }),
+    packageSizes: Object.fromEntries(
+      await getPackageSizes(
+        tx,
+        view!.lines.map((line) => line.variantId),
+      ),
+    ),
     invoices: await listOrderInvoices(tx, context, order.id),
   }
 }

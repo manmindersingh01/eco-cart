@@ -407,6 +407,12 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         pricePaise: 19_900,
         mrpPaise: 24_900,
         stock: 120,
+        packageSize: {
+          weightGrams: 120,
+          lengthCm: 22,
+          breadthCm: 10,
+          heightCm: 3,
+        },
       },
       {
         sku: 'BTB-MED',
@@ -414,6 +420,12 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         pricePaise: 19_900,
         mrpPaise: 24_900,
         stock: 80,
+        packageSize: {
+          weightGrams: 120,
+          lengthCm: 22,
+          breadthCm: 10,
+          heightCm: 3,
+        },
       },
     ],
     colours: ['#e8f0e3', '#7a9a5b'],
@@ -427,7 +439,18 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
     highlights: ['No palm oil', 'Wrapped in recycled paper'],
     attributes: { weight: '100 g' },
     variants: [
-      { sku: 'SOAP-NEEM', pricePaise: 14_900, mrpPaise: 18_000, stock: 60 },
+      {
+        sku: 'SOAP-NEEM',
+        pricePaise: 14_900,
+        mrpPaise: 18_000,
+        stock: 60,
+        packageSize: {
+          weightGrams: 120,
+          lengthCm: 9,
+          breadthCm: 6,
+          heightCm: 4,
+        },
+      },
     ],
     colours: ['#f3efe2', '#4f7d4a'],
   },
@@ -448,6 +471,12 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         pricePaise: 44_900,
         mrpPaise: 59_900,
         stock: 30,
+        packageSize: {
+          weightGrams: 700,
+          lengthCm: 32,
+          breadthCm: 22,
+          heightCm: 3,
+        },
       },
       {
         sku: 'BCB-L',
@@ -455,6 +484,12 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         pricePaise: 69_900,
         mrpPaise: 89_900,
         stock: 20,
+        packageSize: {
+          weightGrams: 1200,
+          lengthCm: 42,
+          breadthCm: 28,
+          heightCm: 3,
+        },
       },
     ],
     colours: ['#f5ead6', '#c49a5a'],
@@ -469,7 +504,18 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
     highlights: ['Heat resistant', 'Safe on non-stick pans'],
     attributes: { material: 'bamboo' },
     variants: [
-      { sku: 'BSP-SET3', pricePaise: 29_900, mrpPaise: 39_900, stock: 50 },
+      {
+        sku: 'BSP-SET3',
+        pricePaise: 29_900,
+        mrpPaise: 39_900,
+        stock: 50,
+        packageSize: {
+          weightGrams: 250,
+          lengthCm: 32,
+          breadthCm: 10,
+          heightCm: 4,
+        },
+      },
     ],
     colours: ['#f1e4cc', '#a8773f'],
   },
@@ -484,7 +530,18 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
     attributes: { material: 'bamboo', length: '20 cm' },
     minOrderQuantity: 5,
     variants: [
-      { sku: 'BDS-1', pricePaise: 5_000, mrpPaise: 6_000, stock: 500 },
+      {
+        sku: 'BDS-1',
+        pricePaise: 5_000,
+        mrpPaise: 6_000,
+        stock: 500,
+        packageSize: {
+          weightGrams: 20,
+          lengthCm: 22,
+          breadthCm: 4,
+          heightCm: 2,
+        },
+      },
     ],
     colours: ['#f4edd8', '#b7924f'],
   },
@@ -505,6 +562,12 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         pricePaise: 34_900,
         mrpPaise: 39_900,
         stock: 40,
+        packageSize: {
+          weightGrams: 350,
+          lengthCm: 30,
+          breadthCm: 25,
+          heightCm: 3,
+        },
       },
       {
         sku: 'JB-GRN',
@@ -512,6 +575,12 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         pricePaise: 34_900,
         mrpPaise: 39_900,
         stock: 25,
+        packageSize: {
+          weightGrams: 350,
+          lengthCm: 30,
+          breadthCm: 25,
+          heightCm: 3,
+        },
       },
     ],
     colours: ['#ede3cf', '#8c6b3e'],
@@ -532,6 +601,12 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         pricePaise: 89_900,
         mrpPaise: 1_19_900,
         stock: 35,
+        packageSize: {
+          weightGrams: 600,
+          lengthCm: 30,
+          breadthCm: 10,
+          heightCm: 10,
+        },
       },
       {
         sku: 'SWB-BLK',
@@ -539,6 +614,12 @@ export const DEVELOPMENT_PRODUCTS: ExampleProduct[] = [
         pricePaise: 94_900,
         mrpPaise: 1_19_900,
         stock: 15,
+        packageSize: {
+          weightGrams: 600,
+          lengthCm: 30,
+          breadthCm: 10,
+          heightCm: 10,
+        },
       },
     ],
     colours: ['#e6ebef', '#5b6b78'],

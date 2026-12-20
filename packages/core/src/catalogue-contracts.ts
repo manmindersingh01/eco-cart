@@ -10,3 +10,4 @@ export {
   MAX_IMPORT_COLUMNS,
   IMPORT_FIELD_INFO,
 } from './modules/imports/types.ts'
+export { MAX_PACKAGE_CM, MAX_PACKAGE_GRAMS } from './modules/catalogue/types.ts'

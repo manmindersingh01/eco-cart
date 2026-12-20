@@ -17,6 +17,7 @@ import { cancelInvoices } from '../invoices/service.ts'
 import { reverseSales } from '../ledger/service.ts'
 import {
   queueCancelledEmail,
+  queueDeliveredEmail,
   queueDispatchedEmail,
   queueRefundRecordedEmail,
 } from '../notifications/service.ts'
@@ -33,6 +34,7 @@ import {
   lockOrder,
   markOrderCancelled,
   orderLines,
+  queueSellersCancelledEmails,
   recordOrderEvent,
   type OrderActor,
   type OrderItemRow,
@@ -220,6 +222,7 @@ export async function dispatchLines(
  */
 export async function markShipmentDelivered(
   db: Database,
+  deps: { queue: JobQueue },
   context: RequestContext,
   shipmentId: string,
   ip: string | null = null,
@@ -259,7 +262,7 @@ export async function markShipmentDelivered(
         'Shiprocket marks this parcel delivered when the courier reports it',
       )
     }
-    const delivered = await deliverParcel(tx, order, parcel!, {
+    const delivered = await deliverParcel(tx, deps.queue, order, parcel!, {
       role: context.role,
       userId: context.userId,
     })
@@ -288,11 +291,13 @@ const SHIPMENT_WORDS: Record<string, string> = {
 
 /**
  * Marks a dispatched parcel of a locked order delivered, with its lines,
- * and completes the order once nothing in it is still on its way. Used by
- * the seller or administrator marking it, and by the courier's report.
+ * emails the buyer, and completes the order once nothing in it is still on
+ * its way. Used by the seller or administrator marking it, and by the
+ * courier's report.
  */
 export async function deliverParcel(
   tx: Transaction,
+  queue: JobQueue,
   order: OrderRow,
   parcel: ShipmentRow,
   actor: OrderActor,
@@ -311,7 +316,7 @@ export async function deliverParcel(
         eq(orderItems.status, 'dispatched'),
       ),
     )
-    .returning({ id: orderItems.id })
+    .returning()
   for (const line of lines) {
     await recordOrderEvent(tx, {
       orderId: order.id,
@@ -322,6 +327,20 @@ export async function deliverParcel(
       fromStatus: 'dispatched',
       toStatus: 'delivered',
     })
+  }
+  if (order.buyerEmail && lines.length > 0) {
+    await queueDeliveredEmail(
+      tx,
+      queue,
+      { userId: order.userId, email: order.buyerEmail },
+      {
+        orderNumber: order.orderNumber,
+        buyerName: order.buyerName,
+        lines: lines
+          .toSorted((a, b) => a.lineNumber - b.lineNumber)
+          .map(shipped),
+      },
+    )
   }
   await completeIfDone(tx, order, actor)
   return delivered!
@@ -410,8 +429,10 @@ async function cancelBeforeDispatch(
 /**
  * Cancels a locked order and settles everything it set in motion, after
  * the caller checked that it may be cancelled: before dispatch, or when the
- * courier brought back the last parcel undelivered. `ledgerWhy` and
- * `invoiceReason` say what happened in the ledger and on the invoices.
+ * courier brought back the last parcel undelivered (`returned`).
+ * `ledgerWhy` and `invoiceReason` say what happened in the ledger and on
+ * the invoices. The buyer is emailed, and so is each seller who was told
+ * about the order, about their own lines.
  */
 export async function cancelWholeOrder(
   tx: Transaction,
@@ -423,8 +444,24 @@ export async function cancelWholeOrder(
     reason,
     invoiceReason,
     ledgerWhy,
-  }: { reason: string; invoiceReason: string; ledgerWhy?: string },
+    returned = false,
+  }: {
+    reason: string
+    invoiceReason: string
+    ledgerWhy?: string
+    returned?: boolean
+  },
 ): Promise<void> {
+  // Sellers hear of an order once it is confirmed, so only then of its end.
+  if (order.status === 'confirmed') {
+    await queueSellersCancelledEmails(
+      tx,
+      queue,
+      order,
+      lines.filter((line) => line.status !== 'cancelled'),
+      { kind: returned ? 'returned' : 'cancelled', reason },
+    )
+  }
   await markOrderCancelled(tx, order, lines, actor, reason)
   await reverseSales(tx, order.id, order.orderNumber, { why: ledgerWhy })
   await cancelInvoices(tx, queue, {

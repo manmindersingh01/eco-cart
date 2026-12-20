@@ -83,6 +83,10 @@ describe('what the AI is asked', () => {
       'brand',
       'hsnCode',
       'minOrderQuantity',
+      'packageWeightKg',
+      'packageLengthCm',
+      'packageBreadthCm',
+      'packageHeightCm',
     ])
     expect(question?.columns).toEqual([
       { name: 'Rate', samples: ['349', '000', '100', '200', '300'] },

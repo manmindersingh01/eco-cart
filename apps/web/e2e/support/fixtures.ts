@@ -605,6 +605,7 @@ export async function prepareFixtures(
         )
         await markShipmentDelivered(
           db,
+          { queue: refundFixtureQueue },
           context,
           dispatched.lines[0]!.shipment!.id,
         )

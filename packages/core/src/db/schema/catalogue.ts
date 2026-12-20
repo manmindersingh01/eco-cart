@@ -267,6 +267,12 @@ export const productVariants = pgTable(
     mrpPaise: paise('mrp_paise').notNull(),
     stock: integer('stock').notNull().default(0),
     isActive: boolean('is_active').notNull().default(true),
+    // One unit as packed for the courier, which charges by the larger of
+    // its weight and its size (design doc 5.5); all four or none.
+    packageWeightGrams: integer('package_weight_grams'),
+    packageLengthCm: integer('package_length_cm'),
+    packageBreadthCm: integer('package_breadth_cm'),
+    packageHeightCm: integer('package_height_cm'),
     // The seller's order, for example S, M, L (backend spec step 6).
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: createdAt(),
@@ -277,6 +283,10 @@ export const productVariants = pgTable(
     check('product_variants_price_paise_check', sql`price_paise > 0`),
     check('product_variants_mrp_paise_check', sql`mrp_paise >= price_paise`),
     check('product_variants_stock_check', sql`stock >= 0`),
+    check(
+      'product_variants_package_check',
+      sql`(package_weight_grams is null and package_length_cm is null and package_breadth_cm is null and package_height_cm is null) or (package_weight_grams between 1 and 100000 and package_length_cm between 1 and 500 and package_breadth_cm between 1 and 500 and package_height_cm between 1 and 500)`,
+    ),
     webSelect(productVisible('product_variants.product_id')),
     webInsert(productEditable('product_variants.product_id')),
     webUpdate(productEditable('product_variants.product_id')),

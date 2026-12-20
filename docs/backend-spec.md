@@ -1586,14 +1586,14 @@ The project lead asked on 19 December 2026 for courier booking end to end, which
 
 ### Goal
 
-A seller packs a parcel, weighs and measures it, and clicks Book pickup.
+A seller packs an order and clicks Ready to ship, with the parcel's weight and size filled in from the listing.
 EcoKart books the courier through its own Shiprocket account, the seller prints the label, the courier collects the parcel, and the buyer follows it until it is delivered.
 Cash on delivery is collected by the courier and paid by Shiprocket into EcoKart's bank account, so the seller's ledger stays the one place that says what EcoKart owes each seller.
 
 For example, Asha in Bengaluru orders two steel lunch boxes from Demo Steelworks in Pune with cash on delivery, ₹1,298 in all.
-The seller packs them in one box of 750 g, 25 × 15 × 10 cm, and books a pickup.
-A few seconds later the order shows Delhivery Surface with an AWB, the seller downloads the label, and Asha gets the dispatched email with a tracking link.
-Shiprocket reports the parcel picked up, in transit, out for delivery, and delivered; the order completes and the ₹1,298 is recorded as collected.
+The seller gets a new order email, packs the boxes as one parcel of 900 g, 20 × 14 × 18 cm, as the page suggests from the listing, and clicks Ready to ship.
+A few seconds later the order shows Delhivery Surface with an AWB, and the seller downloads the label.
+When the courier collects the parcel, Asha gets the "on its way" email with a tracking link; then she is told when it is out for delivery, with ₹1,298 to keep ready, and when it is delivered; the order completes and the ₹1,298 is recorded as collected.
 Had Asha refused the parcel, it would come back to the seller, her order would be cancelled, and the two boxes would go back on sale.
 
 ### What gets built
@@ -1641,6 +1641,29 @@ Had Asha refused the parcel, it would come back to the seller, her order would b
 
 - `packages/core/src/modules/orders/courier.test.ts` passes: booking, label, email, a retry that resumes, a forgotten pickup address, an expired token, a refused parcel, cancelling before and after collection, the webhook token, delivery with cash collected once, late and repeated reports, a lost parcel, a parcel paid online that comes back, one of two sellers' parcels coming back, and the hourly refresh.
 - `pnpm demo:flow` with the stand-in passes its Shiprocket step through the real HTTP APIs and worker.
+
+### Industry practice, added 20 December 2026
+
+The project lead asked on 20 December 2026 to work the way the large Indian marketplaces do.
+Their seller documentation was read that day (Flipkart's listing and order APIs, Amazon Easy Ship, Meesho's supplier guides, and Shiprocket's support pages), and they agree on the points below, which this step now follows.
+
+1. **The packed size lives on the listing.**
+   Each variant has the weight and the length, breadth, and height of one unit as packed (migration `0046_variant_package_size`), entered on the new product form, in the variant editor at any status, and as four optional import columns, `Package weight (kg)` and the three sizes in centimetres.
+   Submitting or approving a listing refuses an active variant without it, with "Add the packed weight and size of BTB-SOFT; the courier needs them".
+   A listing on sale from before keeps selling; its seller types the parcel's size at dispatch until they add it.
+2. **One action books the pickup.**
+   Nothing is booked when the order is placed.
+   The seller's order page starts with every waiting line in one parcel and the box filled in from the listings: the weights added up, the longest length, the widest breadth, and the units stacked in height (`suggestParcel` in `apps/web/src/lib/package-size.ts`).
+   The seller checks it against the packed box, changes it if needed, and clicks Ready to ship, which books the courier as before (`requestCourierBooking`).
+3. **The parcel ships when the courier collects it.**
+   Until the courier's first report after pickup, the buyer and the seller see "Ready to ship" and "Ready for pickup".
+   That report records `picked_up_at` (migration `0048_shipment_picked_up`, `courierHasCollected` in `lib/shiprocket.ts`), writes a `picked_up` event, and sends the buyer the "on its way" email, which before this was sent at booking.
+4. **The emails follow the parcel** (migration `0047_order_progress_emails`):
+   - the buyer: out for delivery (Shiprocket code 17, with the cash to keep ready), a failed delivery attempt (code 21, the courier tries again), and delivered (from `deliverParcel`, so a seller's own courier too);
+   - the seller, at their business support email: a new order once it is confirmed, with their own lines (`onOrderConfirmed`), an order cancelled before dispatch (`cancelWholeOrder`, only for confirmed orders), and a parcel that comes back undelivered.
+
+Not built, and left for the client (design doc section 11): a dispatch-by date from the seller's handling time with automatic cancellation, and letting the buyer cancel a parcel that is ready to ship until the courier collects it.
+Shiprocket can also send the buyer its own SMS and WhatsApp updates; if they are switched on in its dashboard, its emails should stay off, so the buyer does not get two of each.
 
 ### Open points found in this step
 
@@ -1736,3 +1759,5 @@ Had Asha refused the parcel, it would come back to the seller, her order would b
   The step 18 correction above restores the documented empty result and strengthens the existing missing-vector regression test.
 - 19 December 2026: Step 21 written and built: courier booking with Shiprocket, from the API reference read that day.
   The design doc was updated in the same change (sections 1, 2, 3, 3.1, 5.2, 5.7, 6.3, 6.4, 8, 10, and 11).
+- 20 December 2026: Step 21 brought in line with the large Indian marketplaces, at the project lead's request: the packed size on each variant and needed to go on sale, one Ready to ship action with the parcel filled in, the buyer told it has shipped at pickup, and the buyer's and seller's order emails.
+  The design doc was updated in the same change (sections 5.5, 5.7, 5.13, 6.2, 6.4, and 11).

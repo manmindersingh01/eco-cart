@@ -45,6 +45,7 @@ import {
   type ProductStatus,
   type ProductSummary,
   type ProductView,
+  type PackageSize,
   type VariantView,
   type VideoView,
 } from './types.ts'
@@ -219,6 +220,38 @@ function variantIssues(
   return issues
 }
 
+/** A variant's packed size, or null while the seller has not entered it. */
+export function packageSizeOf(
+  row: Pick<
+    VariantRow,
+    | 'packageWeightGrams'
+    | 'packageLengthCm'
+    | 'packageBreadthCm'
+    | 'packageHeightCm'
+  >,
+): PackageSize | null {
+  // The database keeps all four or none.
+  return row.packageWeightGrams === null
+    ? null
+    : {
+        weightGrams: row.packageWeightGrams,
+        lengthCm: row.packageLengthCm!,
+        breadthCm: row.packageBreadthCm!,
+        heightCm: row.packageHeightCm!,
+      }
+}
+
+/** The columns for a packed size; nothing when it is not being changed. */
+const packageColumns = (size: PackageSize | null | undefined) =>
+  size === undefined
+    ? {}
+    : {
+        packageWeightGrams: size?.weightGrams ?? null,
+        packageLengthCm: size?.lengthCm ?? null,
+        packageBreadthCm: size?.breadthCm ?? null,
+        packageHeightCm: size?.heightCm ?? null,
+      }
+
 function toVariantView(row: VariantRow): VariantView {
   return {
     id: row.id,
@@ -228,6 +261,7 @@ function toVariantView(row: VariantRow): VariantView {
     mrpPaise: row.mrpPaise,
     stock: row.stock,
     isActive: row.isActive,
+    packageSize: packageSizeOf(row),
   }
 }
 
@@ -450,6 +484,7 @@ export async function createProduct(
       mrpPaise: variant.mrpPaise,
       stock: variant.stock,
       isActive: variant.isActive ?? true,
+      ...packageColumns(variant.packageSize ?? null),
     })),
   )
   await refreshProducts(tx, eq(products.id, id))
@@ -672,6 +707,7 @@ export async function addVariant(
     mrpPaise: variant.mrpPaise,
     stock: variant.stock,
     isActive: variant.isActive ?? true,
+    ...packageColumns(variant.packageSize ?? null),
   })
   await refreshProducts(tx, eq(products.id, productId))
   return readProductView(tx, photos, productId)
@@ -682,8 +718,9 @@ const sameOptions = (a: Record<string, string>, b: Record<string, string>) =>
   Object.entries(a).every(([name, value]) => b[name] === value)
 
 /**
- * Changes a variant. Price, MRP, stock, and the active flag change at any
- * time; the SKU and options only while listing details may change.
+ * Changes a variant. Price, MRP, stock, the active flag, and the packed size
+ * change at any time; the SKU and options only while listing details may
+ * change.
  */
 export async function updateVariant(
   tx: Transaction,
@@ -724,9 +761,10 @@ export async function updateVariant(
       variants.filter((variant) => variant.id !== variantId),
     ),
   )
+  const { packageSize: size, ...columns } = changes
   await tx
     .update(productVariants)
-    .set(changes)
+    .set({ ...columns, ...packageColumns(size) })
     .where(eq(productVariants.id, variantId))
   await refreshProducts(tx, eq(products.id, productId))
   return readProductView(tx, photos, productId)
@@ -773,4 +811,32 @@ export async function deleteVariant(
   }
   await refreshProducts(tx, eq(products.id, productId))
   return readProductView(tx, photos, productId)
+}
+
+/**
+ * The packed size of each of `variantIds` that has one, by variant id, for
+ * filling in a courier booking (backend spec step 21). Runs in the caller's
+ * context, so a seller reads only their own variants.
+ */
+export async function getPackageSizes(
+  tx: Transaction,
+  variantIds: readonly string[],
+): Promise<Map<string, PackageSize>> {
+  if (variantIds.length === 0) return new Map()
+  const rows = await tx
+    .select({
+      id: productVariants.id,
+      packageWeightGrams: productVariants.packageWeightGrams,
+      packageLengthCm: productVariants.packageLengthCm,
+      packageBreadthCm: productVariants.packageBreadthCm,
+      packageHeightCm: productVariants.packageHeightCm,
+    })
+    .from(productVariants)
+    .where(inArray(productVariants.id, [...new Set(variantIds)]))
+  return new Map(
+    rows.flatMap((row) => {
+      const size = packageSizeOf(row)
+      return size ? [[row.id, size] as const] : []
+    }),
+  )
 }

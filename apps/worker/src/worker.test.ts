@@ -263,7 +263,18 @@ test('a photo travels from the browser upload through the worker to its public s
         categoryId: category.id,
         title: 'Terracotta Water Bottle',
         variants: [
-          { sku: 'TWB-1', pricePaise: 59_900, mrpPaise: 69_900, stock: 12 },
+          {
+            sku: 'TWB-1',
+            pricePaise: 59_900,
+            mrpPaise: 69_900,
+            stock: 12,
+            packageSize: {
+              weightGrams: 500,
+              lengthCm: 25,
+              breadthCm: 15,
+              heightCm: 10,
+            },
+          },
         ],
       }),
     )
@@ -339,7 +350,18 @@ test('a video travels from the browser upload through the worker to its public f
         categoryId: category.id,
         title: 'Handloom Cotton Towel',
         variants: [
-          { sku: 'HCT-1', pricePaise: 39_900, mrpPaise: 44_900, stock: 30 },
+          {
+            sku: 'HCT-1',
+            pricePaise: 39_900,
+            mrpPaise: 44_900,
+            stock: 30,
+            packageSize: {
+              weightGrams: 500,
+              lengthCm: 25,
+              breadthCm: 15,
+              heightCm: 10,
+            },
+          },
         ],
       }),
     )
@@ -427,7 +449,18 @@ test('a submitted listing is screened by the worker against the prohibited terms
         title: 'Hand-carved Ivory Comb',
         description: 'Carved by hand.',
         variants: [
-          { sku: 'COMB-1', pricePaise: 29_900, mrpPaise: 34_900, stock: 4 },
+          {
+            sku: 'COMB-1',
+            pricePaise: 29_900,
+            mrpPaise: 34_900,
+            stock: 4,
+            packageSize: {
+              weightGrams: 500,
+              lengthCm: 25,
+              breadthCm: 15,
+              heightCm: 10,
+            },
+          },
         ],
       }),
     )
@@ -500,7 +533,18 @@ test('the worker writes a listing draft a seller asked for', async () => {
         categoryId: category.id,
         title: 'Coir mat',
         variants: [
-          { sku: 'COIR-1', pricePaise: 39_900, mrpPaise: 49_900, stock: 2 },
+          {
+            sku: 'COIR-1',
+            pricePaise: 39_900,
+            mrpPaise: 49_900,
+            stock: 2,
+            packageSize: {
+              weightGrams: 500,
+              lengthCm: 25,
+              breadthCm: 15,
+              heightCm: 10,
+            },
+          },
         ],
       }),
     )

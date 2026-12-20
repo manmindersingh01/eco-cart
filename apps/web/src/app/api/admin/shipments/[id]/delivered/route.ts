@@ -1,6 +1,7 @@
 import { markShipmentDelivered } from '@ecokart/core'
 import { clientIp, handleErrors } from '@/lib/api'
 import { getDatabase } from '@/lib/db'
+import { getJobQueue } from '@/lib/queue'
 import { requireAdmin } from '@/lib/request-context'
 
 type Route = RouteContext<'/api/admin/shipments/[id]/delivered'>
@@ -11,6 +12,7 @@ export const POST = handleErrors(async (request: Request, route: Route) => {
   const { id } = await route.params
   const shipment = await markShipmentDelivered(
     getDatabase(),
+    { queue: await getJobQueue() },
     context,
     id,
     clientIp(request),

@@ -173,7 +173,7 @@ async function delivered(
     trackingNumber: 'DLV1234567',
   })
   const shipmentId = sent.lines[0]!.shipment!.id
-  await markShipmentDelivered(web, seller, shipmentId)
+  await markShipmentDelivered(web, { queue }, seller, shipmentId)
   return {
     buyer,
     email: user.email,

@@ -31,6 +31,11 @@ test('C01 C02 C05 C06 @smoke quantity, review decisions and public visibility', 
   await page.getByLabel(/^Selling price/).fill('100')
   await page.getByLabel(/^MRP/).fill('120')
   await page.getByRole('spinbutton', { name: 'Stock', exact: true }).fill('20')
+  // Packed for the courier, which a listing needs before it goes on sale.
+  await page.getByLabel('Weight (kg)').fill('0.4')
+  await page.getByLabel('Length (cm)').fill('20')
+  await page.getByLabel('Breadth (cm)').fill('20')
+  await page.getByLabel('Height (cm)').fill('8')
   await page
     .getByRole('button', { name: 'Create product draft', exact: true })
     .click()

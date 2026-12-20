@@ -64,6 +64,12 @@ const values: ProductFormValues = {
       mrpRupees: '249',
       stock: '12',
       isActive: true,
+      packageSize: {
+        weightKg: '0.75',
+        lengthCm: '30',
+        breadthCm: '20',
+        heightCm: '10',
+      },
     },
   ],
 }
@@ -107,10 +113,38 @@ describe('draft product serialization', () => {
             mrpPaise: 24_900,
             stock: 12,
             isActive: true,
+            // Typed in kilograms, sent in grams.
+            packageSize: {
+              weightGrams: 750,
+              lengthCm: 30,
+              breadthCm: 20,
+              heightCm: 10,
+            },
           },
         ],
       },
     })
+  })
+
+  test('needs the packed size, as other marketplaces do', () => {
+    const result = serialiseProduct({
+      ...values,
+      variants: [
+        {
+          ...values.variants[0]!,
+          packageSize: {
+            weightKg: '',
+            lengthCm: '30',
+            breadthCm: '0',
+            heightCm: '10',
+          },
+        },
+      ],
+    })
+    expect(result.ok ? [] : result.issues).toEqual([
+      'variants.0.packageSize.weightGrams must be kilograms from 0.001 to 100, such as 0.75',
+      'variants.0.packageSize.breadthCm must be a whole number of centimetres from 1 to 500',
+    ])
   })
 
   test('keeps option values in position when an option name changes', () => {

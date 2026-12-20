@@ -23,7 +23,7 @@ import { getDatabase } from '@/lib/db'
 import { formatIndianDate } from '@/lib/format'
 import {
   courierStatusLabel,
-  LINE_STATUS,
+  lineStatusOf,
   PAYMENT_STATE,
   PROGRESS,
 } from '@/lib/order-display'
@@ -293,7 +293,7 @@ function OrderLine({
   line: OrderLineView
   parcel: ParcelView | undefined
 }) {
-  const status = LINE_STATUS[line.status]
+  const status = lineStatusOf(line)
   const options = optionsText(line.options)
   const { shipment } = line
   return (
@@ -343,9 +343,26 @@ function ParcelDetails({
   if (shipment.status === 'booking') {
     return (
       <div className="mt-2 rounded-lg border bg-surface-subtle p-3 text-sm">
-        <p>Packed and being handed to the courier.</p>
+        <p>Packed and ready to ship.</p>
         <p className="text-xs text-muted">
-          The tracking number follows in a few minutes.
+          The seller is booking the courier; the tracking number follows in a
+          few minutes.
+        </p>
+      </div>
+    )
+  }
+  if (
+    shipment.provider === 'shiprocket' &&
+    shipment.status === 'dispatched' &&
+    !shipment.pickedUpAt
+  ) {
+    return (
+      <div className="mt-2 grid gap-0.5 rounded-lg border bg-surface-subtle p-3 text-sm">
+        <p>Packed and ready to ship. The courier collects it soon.</p>
+        <p className="break-words text-xs text-muted">
+          {shipment.courierName}, tracking number{' '}
+          <span className="font-mono break-all">{shipment.trackingNumber}</span>
+          . We email you when it ships.
         </p>
       </div>
     )
@@ -385,7 +402,9 @@ function ParcelDetails({
       <p className="text-xs text-muted">
         {shipment.deliveredAt
           ? `Delivered ${formatIndianDate(shipment.deliveredAt)}`
-          : `Dispatched ${formatIndianDate(shipment.dispatchedAt)}`}
+          : shipment.pickedUpAt
+            ? `Shipped ${formatIndianDate(shipment.pickedUpAt)}`
+            : `Dispatched ${formatIndianDate(shipment.dispatchedAt)}`}
       </p>
       {shipment.trackingUrl && !delivered ? (
         <a

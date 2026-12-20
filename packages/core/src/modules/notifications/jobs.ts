@@ -8,7 +8,12 @@ import type { QueueDefinition } from '../../lib/queue.ts'
 import type { SmsSender } from '../../lib/sms.ts'
 import {
   renderCancelledEmail,
+  renderDeliveredEmail,
+  renderDeliveryAttemptedEmail,
   renderDispatchedEmail,
+  renderOutForDeliveryEmail,
+  renderSellerNewOrderEmail,
+  renderSellerOrderCancelledEmail,
   renderOrderPlacedEmail,
   renderOtpEmail,
   renderOtpSms,
@@ -18,6 +23,10 @@ import {
 } from './templates.ts'
 import {
   cancelledPayload,
+  courierProgressPayload,
+  deliveredPayload,
+  sellerNewOrderPayload,
+  sellerOrderCancelledPayload,
   dispatchedPayload,
   orderPlacedPayload,
   otpEmailPayload,
@@ -101,6 +110,26 @@ const RENDERERS: Partial<
   seller_application: (payload) => {
     const parsed = sellerApplicationPayload.safeParse(payload)
     return parsed.success ? renderSellerApplicationEmail(parsed.data) : null
+  },
+  out_for_delivery: (payload) => {
+    const parsed = courierProgressPayload.safeParse(payload)
+    return parsed.success ? renderOutForDeliveryEmail(parsed.data) : null
+  },
+  delivery_attempted: (payload) => {
+    const parsed = courierProgressPayload.safeParse(payload)
+    return parsed.success ? renderDeliveryAttemptedEmail(parsed.data) : null
+  },
+  delivered: (payload) => {
+    const parsed = deliveredPayload.safeParse(payload)
+    return parsed.success ? renderDeliveredEmail(parsed.data) : null
+  },
+  seller_new_order: (payload) => {
+    const parsed = sellerNewOrderPayload.safeParse(payload)
+    return parsed.success ? renderSellerNewOrderEmail(parsed.data) : null
+  },
+  seller_order_cancelled: (payload) => {
+    const parsed = sellerOrderCancelledPayload.safeParse(payload)
+    return parsed.success ? renderSellerOrderCancelledEmail(parsed.data) : null
   },
 }
 

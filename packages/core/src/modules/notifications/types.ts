@@ -120,6 +120,52 @@ export const refundRecordedPayload = z.object({
 })
 export type RefundRecordedPayload = z.infer<typeof refundRecordedPayload>
 
+// Courier progress (backend spec step 21), sent to the buyer as the courier
+// reports it, as other marketplaces do.
+
+export const courierProgressPayload = z.object({
+  orderNumber: z.string(),
+  buyerName: z.string(),
+  lines: z.array(shippedLine).min(1),
+  courierName: z.string(),
+  trackingNumber: z.string(),
+  trackingUrl: z.string().nullable(),
+  /** Cash the courier collects for this parcel; null when nothing is due. */
+  collectPaise: z.number().int().nullable(),
+})
+export type CourierProgressPayload = z.infer<typeof courierProgressPayload>
+
+export const deliveredPayload = z.object({
+  orderNumber: z.string(),
+  buyerName: z.string(),
+  lines: z.array(shippedLine).min(1),
+})
+export type DeliveredPayload = z.infer<typeof deliveredPayload>
+
+// The seller's order emails (backend spec step 21).
+
+export const sellerNewOrderPayload = z.object({
+  orderNumber: z.string(),
+  sellerName: z.string(),
+  placedAt: z.iso.datetime(),
+  paymentMethod: z.enum(['razorpay', 'cod']),
+  /** Only this seller's lines. */
+  lines: z.array(emailLine).min(1),
+})
+export type SellerNewOrderPayload = z.infer<typeof sellerNewOrderPayload>
+
+export const sellerOrderCancelledPayload = z.object({
+  orderNumber: z.string(),
+  sellerName: z.string(),
+  /** Cancelled before dispatch, or back undelivered from the courier. */
+  kind: z.enum(['cancelled', 'returned']),
+  reason: z.string(),
+  lines: z.array(shippedLine).min(1),
+})
+export type SellerOrderCancelledPayload = z.infer<
+  typeof sellerOrderCancelledPayload
+>
+
 /** An administrator's decision on a seller application (design doc 5.4). */
 export const sellerApplicationPayload = z.object({
   displayName: z.string(),

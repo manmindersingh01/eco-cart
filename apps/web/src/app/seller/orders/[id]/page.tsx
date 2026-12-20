@@ -13,7 +13,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { ContentLoading } from '@/components/ui/page-loading'
 import { getDatabase } from '@/lib/db'
 import { formatIndianDate, formatInr } from '@/lib/format'
-import { LINE_STATUS } from '@/lib/order-display'
+import { lineStatusOf } from '@/lib/order-display'
 import { requireSellerPageContext } from '@/lib/page-auth'
 import { getShiprocket } from '@/lib/shiprocket'
 import { getStorage } from '@/lib/storage'
@@ -61,14 +61,16 @@ async function Order({ params }: PageProps<'/seller/orders/[id]'>) {
         cod={order.paymentMethod === 'cod'}
         courierBooking={getShiprocket() !== null}
         lines={order.lines.map(
-          ({ id: lineId, title, sku, quantity, status }) => ({
+          ({ id: lineId, variantId, title, sku, quantity, status }) => ({
             id: lineId,
+            variantId,
             title,
             sku,
             quantity,
             status,
           }),
         )}
+        packageSizes={order.packageSizes}
         parcels={order.parcels.map((parcel) => ({
           id: parcel.id,
           provider: parcel.provider,
@@ -87,6 +89,7 @@ async function Order({ params }: PageProps<'/seller/orders/[id]'>) {
           labelReady: parcel.labelReady,
           canCancelBooking: parcel.canCancelBooking,
           dispatchedAt: parcel.dispatchedAt.toISOString(),
+          pickedUpAt: parcel.pickedUpAt?.toISOString() ?? null,
           deliveredAt: parcel.deliveredAt?.toISOString() ?? null,
           lineTitles: order.lines
             .filter((line) => parcel.lineIds.includes(line.id))
@@ -117,8 +120,8 @@ async function Order({ params }: PageProps<'/seller/orders/[id]'>) {
                         </p>
                       ) : null}
                       <div className="mt-2">
-                        <StatusBadge tone={LINE_STATUS[line.status].tone}>
-                          {LINE_STATUS[line.status].label}
+                        <StatusBadge tone={lineStatusOf(line).tone}>
+                          {lineStatusOf(line).label}
                         </StatusBadge>
                       </div>
                     </div>

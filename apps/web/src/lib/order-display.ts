@@ -25,6 +25,26 @@ export const PAYMENT_STATE: Record<PaymentState, string> = {
   not_charged: 'Not charged',
 }
 
+/**
+ * A dispatched line whose Shiprocket parcel waits for the courier is ready
+ * to ship: it ships when the courier collects it, as on other marketplaces.
+ */
+export function lineStatusOf(line: {
+  status: LineStatus
+  shipment: {
+    provider: 'manual' | 'shiprocket'
+    status: string
+    pickedUpAt: Date | string | null
+  } | null
+}): { label: string; tone: Tone } {
+  const { shipment } = line
+  return line.status === 'dispatched' &&
+    shipment?.provider === 'shiprocket' &&
+    !shipment.pickedUpAt
+    ? { label: 'Ready to ship', tone: 'neutral' }
+    : LINE_STATUS[line.status]
+}
+
 export const LINE_STATUS: Record<LineStatus, { label: string; tone: Tone }> = {
   confirmed: { label: 'Being packed', tone: 'neutral' },
   dispatched: { label: 'Dispatched', tone: 'neutral' },

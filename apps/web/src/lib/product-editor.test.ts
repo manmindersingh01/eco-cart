@@ -18,6 +18,12 @@ const variant: VariantEditValues = {
   mrpRupees: '249',
   stock: '12',
   isActive: true,
+  packageSize: {
+    weightKg: '0.4',
+    lengthCm: '25',
+    breadthCm: '15',
+    heightCm: '10',
+  },
 }
 
 const image = (id: string, status: ProductImage['status']): ProductImage => ({

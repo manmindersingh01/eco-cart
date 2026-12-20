@@ -1,6 +1,10 @@
 'use client'
 
-import type { SellerOrderView, ShipmentStatus } from '@ecokart/core'
+import type {
+  PackageSize,
+  SellerOrderView,
+  ShipmentStatus,
+} from '@ecokart/core'
 import { useRouter } from 'next/navigation'
 import {
   useEffect,
@@ -14,14 +18,22 @@ import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
 import { Card, Notice, StatusBadge } from '@/components/ui/feedback'
 import { Checkbox, Field, Input } from '@/components/ui/form-controls'
 import { PrivateFileDownload } from '@/components/ui/private-file-download'
+import { PackageSizeInputs } from '@/components/seller/package-size-fields'
 import { ApiError, apiRequest } from '@/lib/api-client'
 import { cx } from '@/lib/classes'
 import { formatIndianDate, formatInr } from '@/lib/format'
 import { courierStatusLabel } from '@/lib/order-display'
+import {
+  emptyPackageFields,
+  packageFieldsOf,
+  parsePackageSize,
+  suggestParcel,
+  type PackageSizeFields,
+} from '@/lib/package-size'
 
 type Line = Pick<
   SellerOrderView['lines'][number],
-  'id' | 'title' | 'sku' | 'quantity' | 'status'
+  'id' | 'variantId' | 'title' | 'sku' | 'quantity' | 'status'
 >
 
 /** A parcel as the page hands it over, with times as text. */
@@ -43,6 +55,8 @@ export interface DispatchParcel {
   labelReady: boolean
   canCancelBooking: boolean
   dispatchedAt: string
+  /** When the courier collected a Shiprocket parcel. */
+  pickedUpAt: string | null
   deliveredAt: string | null
   lineTitles: string[]
 }
@@ -58,12 +72,15 @@ export function DispatchManager({
   orderId,
   lines,
   parcels,
+  packageSizes,
   cod,
   courierBooking,
 }: {
   orderId: string
   lines: Line[]
   parcels: DispatchParcel[]
+  /** One unit of each variant as packed, from the listings, by variant id. */
+  packageSizes: Record<string, PackageSize>
   cod: boolean
   /** Shiprocket is switched on, so EcoKart can book the courier. */
   courierBooking: boolean
@@ -72,7 +89,24 @@ export function DispatchManager({
   const lock = useRef(false)
   const [busy, setBusy] = useState(false)
   const [refreshing, startTransition] = useTransition()
-  const [selected, setSelected] = useState<string[]>([])
+  /** The box for these lines, from their listings, or null when one has none. */
+  const suggestionFor = (ids: readonly string[]) =>
+    suggestParcel(
+      lines
+        .filter((line) => ids.includes(line.id))
+        .map((line) => ({
+          size: packageSizes[line.variantId],
+          quantity: line.quantity,
+        })),
+    )
+  // Every waiting line starts in one parcel, as packed from the listings,
+  // so a seller with nothing to change books it with one click.
+  const [selected, setSelected] = useState<string[]>(() =>
+    lines.filter((line) => line.status === 'confirmed').map((line) => line.id),
+  )
+  const [parcelSize, setParcelSize] = useState<PackageSizeFields>(() =>
+    packageFieldsOf(suggestionFor(selected)),
+  )
   const [method, setMethod] = useState<Method>(
     courierBooking ? 'shiprocket' : 'manual',
   )
@@ -83,6 +117,15 @@ export function DispatchManager({
   const [success, setSuccess] = useState('')
   const pending = busy || refreshing
   const available = lines.filter((line) => line.status === 'confirmed')
+  const unsized = available.filter(
+    (line) => selected.includes(line.id) && !packageSizes[line.variantId],
+  )
+
+  /** Changes the lines in the parcel, and guesses its box again. */
+  function choose(ids: string[]) {
+    setSelected(ids)
+    setParcelSize(packageFieldsOf(suggestionFor(ids)))
+  }
   const booking = parcels.some((parcel) => parcel.status === 'booking')
 
   // Shiprocket answers the worker in a few seconds; show it without a click.
@@ -113,6 +156,7 @@ export function DispatchManager({
     try {
       await apiRequest(path, { method: 'POST', json })
       setSelected([])
+      setParcelSize(emptyPackageFields())
       form?.reset()
       setSuccess(message)
     } catch (cause) {
@@ -145,18 +189,21 @@ export function DispatchManager({
       return
     }
     if (method === 'shiprocket') {
-      const whole = (name: string) => Number(values.get(name))
+      const size = parsePackageSize(parcelSize, {
+        path: 'parcel',
+        required: true,
+      })
+      if (!size.ok || !size.value) {
+        setProblem({
+          message: 'Enter the packed parcel’s weight and size.',
+          issues: size.ok ? [] : size.issues,
+        })
+        return
+      }
       void save(
         `/api/seller/orders/${orderId}/courier-bookings`,
-        {
-          lineIds,
-          // Typed in kilograms, sent in grams.
-          weightGrams: Math.round(Number(values.get('weightKg')) * 1000),
-          lengthCm: whole('lengthCm'),
-          breadthCm: whole('breadthCm'),
-          heightCm: whole('heightCm'),
-        },
-        'Pickup requested. Shiprocket is assigning a courier; this takes a few seconds.',
+        { lineIds, ...size.value },
+        'Ready to ship. Shiprocket is assigning the courier and booking the pickup; this takes a few seconds.',
         form,
       )
       return
@@ -213,7 +260,7 @@ export function DispatchManager({
                 <Checkbox
                   checked={selected.includes(line.id)}
                   onChange={(event) =>
-                    setSelected(
+                    choose(
                       event.target.checked
                         ? [...selected, line.id]
                         : selected.filter((id) => id !== line.id),
@@ -235,8 +282,9 @@ export function DispatchManager({
                   onChange={() => setMethod('shiprocket')}
                   title="Shiprocket pickup"
                 >
-                  EcoKart books the courier. Print the label, stick it on the
-                  parcel, and hand it over when the courier comes.
+                  When you mark it ready to ship, EcoKart books the courier and
+                  makes the label. Stick the label on the parcel and hand it
+                  over when the courier comes.
                 </MethodChoice>
                 <MethodChoice
                   checked={method === 'manual'}
@@ -254,60 +302,16 @@ export function DispatchManager({
               <>
                 <legend className="mb-2 font-medium">Packed parcel</legend>
                 <p className="text-sm text-muted">
-                  Weigh and measure the parcel as packed: the courier charges by
-                  the larger of its weight and its size.
+                  {unsized.length
+                    ? `${unsized.map((line) => line.sku).join(', ')} ${unsized.length === 1 ? 'has' : 'have'} no packed size on the listing, so enter the parcel’s. Adding it to the listing fills this in next time.`
+                    : 'Filled in from your listings, as one box with every item selected. Check it against the packed parcel: the courier charges by the larger of its weight and its size.'}
                 </p>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <Field
-                    label="Weight (kg)"
-                    htmlFor="parcel-weight"
-                    hint="0.75 for 750 g"
-                    required
-                  >
-                    <Input
-                      name="weightKg"
-                      type="number"
-                      inputMode="decimal"
-                      min={0.01}
-                      max={100}
-                      step={0.01}
-                      required
-                    />
-                  </Field>
-                  <Field label="Length (cm)" htmlFor="parcel-length" required>
-                    <Input
-                      name="lengthCm"
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={500}
-                      step={1}
-                      required
-                    />
-                  </Field>
-                  <Field label="Breadth (cm)" htmlFor="parcel-breadth" required>
-                    <Input
-                      name="breadthCm"
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={500}
-                      step={1}
-                      required
-                    />
-                  </Field>
-                  <Field label="Height (cm)" htmlFor="parcel-height" required>
-                    <Input
-                      name="heightCm"
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={500}
-                      step={1}
-                      required
-                    />
-                  </Field>
-                </div>
+                <PackageSizeInputs
+                  prefix="parcel"
+                  values={parcelSize}
+                  onChange={setParcelSize}
+                  required
+                />
               </>
             ) : (
               <>
@@ -340,7 +344,7 @@ export function DispatchManager({
               {pending
                 ? 'Saving…'
                 : method === 'shiprocket'
-                  ? 'Book pickup'
+                  ? 'Ready to ship'
                   : 'Record dispatch'}
             </Button>
           </fieldset>
@@ -432,7 +436,12 @@ function ParcelSummary({
   parcel: DispatchParcel
   cod: boolean
 }) {
-  const badge = STATUS_BADGE[parcel.status]
+  const badge =
+    parcel.status === 'dispatched' &&
+    parcel.provider === 'shiprocket' &&
+    !parcel.pickedUpAt
+      ? { label: 'Ready for pickup', tone: 'neutral' as const }
+      : STATUS_BADGE[parcel.status]
   const size =
     parcel.weightGrams !== null
       ? `${parcel.weightGrams >= 1000 ? `${parcel.weightGrams / 1000} kg` : `${parcel.weightGrams} g`}, ${parcel.lengthCm} × ${parcel.breadthCm} × ${parcel.heightCm} cm`

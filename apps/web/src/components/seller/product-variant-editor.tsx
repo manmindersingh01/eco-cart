@@ -5,7 +5,9 @@ import { Button } from '@/components/ui/button'
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
 import { Card, Notice, StatusBadge } from '@/components/ui/feedback'
 import { Checkbox, Field, Input } from '@/components/ui/form-controls'
+import { PackageSizeInputs } from '@/components/seller/package-size-fields'
 import { ApiError, apiRequest } from '@/lib/api-client'
+import { emptyPackageFields } from '@/lib/package-size'
 import {
   canEditListing,
   serialiseVariantChanges,
@@ -47,6 +49,7 @@ export function ProductVariantsEditor({
     mrpRupees: '',
     stock: '0',
     isActive: true,
+    packageSize: emptyPackageFields(),
   })
   const [addFeedback, setAddFeedback] = useState(idle)
 
@@ -59,6 +62,7 @@ export function ProductVariantsEditor({
       mrpRupees: '',
       stock: '',
       isActive: !addValues.isActive,
+      packageSize: emptyPackageFields(),
     }
     const input = serialiseVariantChanges(
       initial,
@@ -85,6 +89,7 @@ export function ProductVariantsEditor({
         mrpRupees: '',
         stock: '0',
         isActive: true,
+        packageSize: emptyPackageFields(),
       })
       setAddFeedback({ ...idle, success: 'Variant added.' })
     } catch (cause) {
@@ -102,8 +107,9 @@ export function ProductVariantsEditor({
             Variants, price, and stock
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Price, MRP, stock, and active state can change at every product
-            status. SKU and options follow listing edit permissions.
+            Price, MRP, stock, active state, and the packed size can change at
+            every product status. SKU and options follow listing edit
+            permissions.
           </p>
         </div>
         <StatusBadge>{product.variants.length} variants</StatusBadge>
@@ -425,6 +431,20 @@ function VariantFields({
         />
         <span className="font-medium">Active variant</span>
       </label>
+      <fieldset className="grid gap-2 sm:col-span-2 lg:col-span-4">
+        <legend className="mb-1 font-medium">Packed for the courier</legend>
+        <p className="text-sm text-muted">
+          One unit in its box. Needed before the listing goes on sale; pickups
+          are booked with it.
+        </p>
+        <PackageSizeInputs
+          prefix={`${prefix}-package`}
+          values={values.packageSize}
+          onChange={(packageSize) => onChange({ ...values, packageSize })}
+          disabled={disabled}
+          error={(field) => error(`packageSize.${field}`)}
+        />
+      </fieldset>
     </div>
   )
 }

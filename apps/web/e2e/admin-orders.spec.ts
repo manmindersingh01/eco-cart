@@ -222,7 +222,7 @@ test('AO01 administrator filters, order snapshots and permissions', async ({
     ).toContainText('ADMIN123')
     await expect(
       admin.getByRole('region', { name: 'Payments', exact: true }),
-    ).toContainText('Cod')
+    ).toContainText('Cash on delivery')
     await expect(
       admin.getByRole('region', { name: 'Order history' }).locator('li'),
     ).toHaveCount(api.events.length)
@@ -236,6 +236,10 @@ test('AO01 administrator filters, order snapshots and permissions', async ({
       .poll(
         async () => {
           await admin.reload()
+          // The order streams in after the page loads; count once it shows.
+          await expect(
+            admin.getByRole('heading', { name: 'Invoices', exact: true }),
+          ).toBeVisible()
           return admin
             .getByRole('link', { name: 'Download PDF', exact: true })
             .count()
@@ -845,6 +849,10 @@ test('AO02 administrator cancellation, refund recording and invoice requests', a
     .poll(
       async () => {
         await page.reload()
+        // The order streams in after the page loads; count once it shows.
+        await expect(
+          page.getByRole('heading', { name: 'Invoices', exact: true }),
+        ).toBeVisible()
         return page
           .getByRole('link', { name: 'Download PDF', exact: true })
           .count()

@@ -342,7 +342,7 @@ describe('choosing the columns', () => {
         }),
       ),
     ).toEqual([
-      'columnMapping.Qty must be one of title, category, sku, price, mrp, stock, description, highlights, brand, hsnCode, minOrderQuantity',
+      'columnMapping.Qty must be one of title, category, sku, price, mrp, stock, description, highlights, brand, hsnCode, minOrderQuantity, packageWeightKg, packageLengthCm, packageBreadthCm, packageHeightCm',
     ])
     expect(
       await validationIssues(

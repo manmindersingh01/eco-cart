@@ -128,7 +128,18 @@ async function draft(title = 'Wooden toy gun'): Promise<string> {
         title,
         description: 'Hand-carved from mango wood.',
         variants: [
-          { sku: 'TOY-1', pricePaise: 49_900, mrpPaise: 59_900, stock: 10 },
+          {
+            sku: 'TOY-1',
+            pricePaise: 49_900,
+            mrpPaise: 59_900,
+            stock: 10,
+            packageSize: {
+              weightGrams: 300,
+              lengthCm: 18,
+              breadthCm: 12,
+              heightCm: 10,
+            },
+          },
         ],
       },
     }),
@@ -348,7 +359,18 @@ describe('the answers', () => {
           categoryId,
           title: 'Bamboo comb without a photo',
           variants: [
-            { sku: 'COMB-1', pricePaise: 9_900, mrpPaise: 9_900, stock: 5 },
+            {
+              sku: 'COMB-1',
+              pricePaise: 9_900,
+              mrpPaise: 9_900,
+              stock: 5,
+              packageSize: {
+                weightGrams: 40,
+                lengthCm: 20,
+                breadthCm: 6,
+                heightCm: 2,
+              },
+            },
           ],
         },
       }),

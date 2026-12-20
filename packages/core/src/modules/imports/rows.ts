@@ -1,6 +1,8 @@
 import {
   MAX_MIN_ORDER_QUANTITY,
   MAX_PRICE_PAISE,
+  MAX_PACKAGE_CM,
+  MAX_PACKAGE_GRAMS,
   MAX_STOCK,
   type NewProduct,
 } from '../catalogue/types.ts'
@@ -139,6 +141,43 @@ export function normalizeRow(
     return number ?? undefined
   }
 
+  /** The packed weight in kilograms, such as 0.75, as whole grams. */
+  const grams = () => {
+    const text = value('packageWeightKg')
+    if (text === '') return undefined
+    const kg = /^\d+(\.\d{1,3})?$/.test(text) ? Number(text) : Number.NaN
+    const result = Math.round(kg * 1000)
+    if (!Number.isFinite(kg) || result < 1 || result > MAX_PACKAGE_GRAMS) {
+      issues.push(
+        `${name('packageWeightKg')} must be kilograms from 0.001 to ${MAX_PACKAGE_GRAMS / 1000}, such as 0.75`,
+      )
+      return undefined
+    }
+    return result
+  }
+  const weightGrams = grams()
+  const lengthCm = wholeNumber('packageLengthCm', 1, MAX_PACKAGE_CM)
+  const breadthCm = wholeNumber('packageBreadthCm', 1, MAX_PACKAGE_CM)
+  const heightCm = wholeNumber('packageHeightCm', 1, MAX_PACKAGE_CM)
+  const packed = [
+    value('packageWeightKg'),
+    value('packageLengthCm'),
+    value('packageBreadthCm'),
+    value('packageHeightCm'),
+  ].filter((text) => text !== '').length
+  if (packed > 0 && packed < 4) {
+    issues.push(
+      'Give the package weight, length, breadth, and height together, or leave all four empty',
+    )
+  }
+  const packageSize =
+    weightGrams !== undefined &&
+    lengthCm !== undefined &&
+    breadthCm !== undefined &&
+    heightCm !== undefined
+      ? { weightGrams, lengthCm, breadthCm, heightCm }
+      : undefined
+
   const pricePaise = amount('price')
   const mrpPaise = amount('mrp')
   const stock = wholeNumber('stock', 0, MAX_STOCK)
@@ -180,7 +219,13 @@ export function normalizeRow(
       ...(value('hsnCode') ? { hsnCode: value('hsnCode') } : {}),
       ...(minOrderQuantity === undefined ? {} : { minOrderQuantity }),
       variants: [
-        { sku: value('sku'), pricePaise, mrpPaise, stock: stock ?? 0 },
+        {
+          sku: value('sku'),
+          pricePaise,
+          mrpPaise,
+          stock: stock ?? 0,
+          ...(packageSize ? { packageSize } : {}),
+        },
       ],
     },
   }
@@ -192,6 +237,10 @@ const PRODUCT_PATHS: [string, ImportField][] = [
   ['variants.0.mrpPaise', 'mrp'],
   ['variants.0.stock', 'stock'],
   ['variants.0.sku', 'sku'],
+  ['variants.0.packageSize.weightGrams', 'packageWeightKg'],
+  ['variants.0.packageSize.lengthCm', 'packageLengthCm'],
+  ['variants.0.packageSize.breadthCm', 'packageBreadthCm'],
+  ['variants.0.packageSize.heightCm', 'packageHeightCm'],
   ['minOrderQuantity', 'minOrderQuantity'],
   ['description', 'description'],
   ['highlights', 'highlights'],

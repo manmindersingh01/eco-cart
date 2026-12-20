@@ -35,6 +35,7 @@ export function shipmentViewOf(row: ShipmentRow): ShipmentView {
     courierStatus: row.courierStatus,
     courierStatusAt: row.courierStatusAt,
     dispatchedAt: row.dispatchedAt,
+    pickedUpAt: row.pickedUpAt,
     deliveredAt: row.deliveredAt,
   }
 }
@@ -147,6 +148,7 @@ export async function buyerParcelsOf(
       courierStatus,
       courierStatusAt,
       dispatchedAt,
+      pickedUpAt,
       deliveredAt,
       lineIds,
       tracking,
@@ -160,6 +162,7 @@ export async function buyerParcelsOf(
       courierStatus,
       courierStatusAt,
       dispatchedAt,
+      pickedUpAt,
       deliveredAt,
       lineIds,
       tracking,

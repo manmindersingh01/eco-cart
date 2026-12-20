@@ -172,6 +172,24 @@ const optionNames = z
 /** One value per option name, for example { "Size": "M" }. */
 const optionValues = z.record(z.string(), text(50))
 
+/** The heaviest packed unit and the longest side couriers take. */
+export const MAX_PACKAGE_GRAMS = 100_000
+export const MAX_PACKAGE_CM = 500
+
+/**
+ * One unit as packed for the courier, which charges by the larger of its
+ * weight and its size: `{ weightGrams: 750, lengthCm: 25, breadthCm: 15,
+ * heightCm: 10 }`. Needed before a listing goes on sale (design doc 5.5),
+ * like on other Indian marketplaces, and changeable at any time.
+ */
+export const packageSize = strictObject({
+  weightGrams: wholeNumber(1, MAX_PACKAGE_GRAMS),
+  lengthCm: wholeNumber(1, MAX_PACKAGE_CM),
+  breadthCm: wholeNumber(1, MAX_PACKAGE_CM),
+  heightCm: wholeNumber(1, MAX_PACKAGE_CM),
+})
+export type PackageSize = z.output<typeof packageSize>
+
 export const newVariant = strictObject({
   sku,
   options: optionValues.optional(),
@@ -179,6 +197,7 @@ export const newVariant = strictObject({
   mrpPaise: price,
   stock,
   isActive: isActive.optional(),
+  packageSize: packageSize.nullable().optional(),
 })
 export type NewVariant = z.input<typeof newVariant>
 
@@ -239,6 +258,7 @@ export const variantUpdate = strictObject({
   mrpPaise: price.optional(),
   stock: stock.optional(),
   isActive: isActive.optional(),
+  packageSize: packageSize.nullable().optional(),
 })
 
 export interface VariantView {
@@ -249,6 +269,8 @@ export interface VariantView {
   mrpPaise: number
   stock: number
   isActive: boolean
+  /** Null until the seller enters it; needed to go on sale. */
+  packageSize: PackageSize | null
 }
 
 export type ImageStatus = 'processing' | 'ready' | 'failed'

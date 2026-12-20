@@ -32,6 +32,8 @@ import {
 import { formatRupees } from '../../lib/money.ts'
 import type { JobQueue, QueueDefinition } from '../../lib/queue.ts'
 import {
+  buyerMilestone,
+  courierHasCollected,
   courierOutcome,
   readCourierWebhook,
   shiprocketPhone,
@@ -52,7 +54,10 @@ import { giveBackStock, lockStock } from '../catalogue/stock.ts'
 import type { PhotoAddresses } from '../catalogue/products.ts'
 import { cancelInvoices } from '../invoices/service.ts'
 import { reverseSales } from '../ledger/service.ts'
-import { queueDispatchedEmail } from '../notifications/service.ts'
+import {
+  queueCourierProgressEmail,
+  queueDispatchedEmail,
+} from '../notifications/service.ts'
 import { paymentsOfOrder } from '../payments/service.ts'
 import {
   getPickupDetails,
@@ -70,6 +75,7 @@ import {
   changeLineStatus,
   lockOrder,
   orderLines,
+  queueSellersCancelledEmails,
   recordOrderEvent,
   type OrderActor,
   type OrderItemRow,
@@ -517,9 +523,7 @@ export async function bookCourier(
       // The buyer's address is on it, so no shared cache may keep a copy.
       cacheControl: 'private, no-store',
     })
-    await withContext(deps.db, SYSTEM, (tx) =>
-      finishBooking(tx, deps.queue, shipment),
-    )
+    await withContext(deps.db, SYSTEM, (tx) => finishBooking(tx, shipment))
   } catch (error) {
     const permanent = error instanceof ShiprocketError && error.permanent
     if (!permanent && !lastAttempt) throw error
@@ -624,10 +628,12 @@ function splitAddress(line: string): [string, string] {
   return [text.slice(0, at).trim(), text.slice(at).trim().slice(0, 80)]
 }
 
-/** The booked parcel is on its way to being collected; the buyer is told. */
+/**
+ * The booked parcel waits for the courier, labelled. The buyer is told it
+ * has shipped when the courier collects it (`applyCourierReport`).
+ */
 async function finishBooking(
   tx: Transaction,
-  queue: JobQueue,
   booked: ShipmentRow,
 ): Promise<void> {
   const order = await lockOrder(tx, booked.orderId)
@@ -674,26 +680,41 @@ async function finishBooking(
       note: `${shipment.courierName} ${awb}`,
     })
   }
+}
+
+/**
+ * Tells the buyer a parcel has shipped, once the courier has collected it:
+ * the "on its way" email with the tracking link, as for a seller's own
+ * courier, which is sent when the seller records the parcel.
+ */
+async function queueShippedEmail(
+  tx: Transaction,
+  queue: JobQueue,
+  order: OrderRow,
+  shipment: ShipmentRow,
+): Promise<void> {
+  if (!order.buyerEmail || !shipment.trackingNumber) return
+  const lines = await orderLines(tx, order.id)
+  const parcel = lines.filter((line) => line.shipmentId === shipment.id)
+  if (parcel.length === 0) return
   const others = lines.filter((line) => line.shipmentId !== shipment.id)
-  if (order.buyerEmail && parcel.length > 0) {
-    await queueDispatchedEmail(
-      tx,
-      queue,
-      { userId: order.userId, email: order.buyerEmail },
-      {
-        orderNumber: order.orderNumber,
-        buyerName: order.buyerName,
-        lines: parcel.map(shipped),
-        courierName: shipment.courierName,
-        trackingNumber: awb,
-        trackingUrl: shiprocketTrackingUrl(awb),
-        wholeOrder: others.every((line) => line.status !== 'confirmed'),
-        firstParcel: others.every(
-          (line) => line.status === 'confirmed' || line.status === 'cancelled',
-        ),
-      },
-    )
-  }
+  await queueDispatchedEmail(
+    tx,
+    queue,
+    { userId: order.userId, email: order.buyerEmail },
+    {
+      orderNumber: order.orderNumber,
+      buyerName: order.buyerName,
+      lines: parcel.map(shipped),
+      courierName: shipment.courierName,
+      trackingNumber: shipment.trackingNumber,
+      trackingUrl: shipment.trackingUrl,
+      wholeOrder: others.every((line) => line.status !== 'confirmed'),
+      firstParcel: others.every(
+        (line) => line.status === 'confirmed' || line.status === 'cancelled',
+      ),
+    },
+  )
 }
 
 /**
@@ -1049,8 +1070,25 @@ export async function applyCourierReport(
     if (shipment!.status !== 'dispatched') return 'recorded'
 
     const outcome = courierOutcome(report)
+    if (!shipment!.pickedUpAt && courierHasCollected(report)) {
+      const [collected] = await tx
+        .update(shipments)
+        .set({ pickedUpAt: report.happenedAt ?? sql`now()` })
+        .where(eq(shipments.id, shipment!.id))
+        .returning()
+      await recordOrderEvent(tx, {
+        orderId: order.id,
+        actorRole: 'system',
+        eventType: 'picked_up',
+        note: `${shipment!.courierName} ${shipment!.trackingNumber}`,
+      })
+      // A delivery reported first gets its own email instead.
+      if (outcome !== 'delivered') {
+        await queueShippedEmail(tx, queue, order, collected!)
+      }
+    }
     if (outcome === 'delivered') {
-      await deliverParcel(tx, order, shipment!, SYSTEM_ACTOR)
+      await deliverParcel(tx, queue, order, shipment!, SYSTEM_ACTOR)
       return 'delivered'
     }
     if (outcome === 'returned') {
@@ -1074,6 +1112,30 @@ export async function applyCourierReport(
         note: `${shipment!.courierName} ${shipment!.trackingNumber}: ${report.status}. Check the parcel with Shiprocket.`,
       })
       return 'problem'
+    }
+    const milestone = buyerMilestone(report)
+    if (milestone && changed && order.buyerEmail) {
+      const lines = (await orderLines(tx, order.id)).filter(
+        (line) =>
+          line.shipmentId === shipment!.id && line.status === 'dispatched',
+      )
+      if (lines.length > 0) {
+        await queueCourierProgressEmail(
+          tx,
+          queue,
+          { userId: order.userId, email: order.buyerEmail },
+          milestone,
+          {
+            orderNumber: order.orderNumber,
+            buyerName: order.buyerName,
+            lines: lines.map(shipped),
+            courierName: shipment!.courierName,
+            trackingNumber: shipment!.trackingNumber!,
+            trackingUrl: shipment!.trackingUrl,
+            collectPaise: shipment!.collectPaise || null,
+          },
+        )
+      }
     }
     return 'recorded'
   })
@@ -1125,6 +1187,7 @@ async function returnParcel(
       invoiceReason:
         'Not delivered: the courier returned the parcel to the seller',
       ledgerWhy: 'not delivered: the parcel came back to the seller',
+      returned: true,
     })
     return
   }
@@ -1148,6 +1211,10 @@ async function returnParcel(
   await reverseSales(tx, order.id, order.orderNumber, {
     lineIds: back.map((line) => line.id),
     why: 'not delivered: the parcel came back to the seller',
+  })
+  await queueSellersCancelledEmails(tx, queue, order, back, {
+    kind: 'returned',
+    reason: note,
   })
   const sellerLeft = rest.some((line) => line.sellerId === shipment.sellerId)
   if (!sellerLeft) {

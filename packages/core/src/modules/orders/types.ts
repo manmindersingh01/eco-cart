@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { ShippingAddressSnapshot } from '../../db/schema/index.ts'
 import { idOf, strictObject, text } from '../../lib/validation.ts'
+import type { PackageSize } from '../catalogue/types.ts'
 import type { InvoiceSummary } from '../invoices/types.ts'
 
 /*
@@ -152,6 +153,11 @@ export interface ShipmentView {
   courierStatus: string | null
   courierStatusAt: Date | null
   dispatchedAt: Date
+  /**
+   * When the courier collected a Shiprocket parcel; until then it is ready
+   * to ship, waiting for pickup. Null for the seller's own courier.
+   */
+  pickedUpAt: Date | null
   deliveredAt: Date | null
 }
 
@@ -271,11 +277,19 @@ export interface SellerOrderView {
   sellerTotalPaise: number
   /** Every parcel of the seller's, including failed and cancelled bookings. */
   parcels: SellerParcelView[]
+  /**
+   * One unit of each line's variant as packed, from the listing, by variant
+   * id, so a courier booking starts filled in; missing when not entered.
+   */
+  packageSizes: Record<string, PackageSize>
   invoices: InvoiceSummary[]
 }
 
 /** One row of the seller's order queue. */
-export type SellerOrderSummary = Omit<SellerOrderView, 'invoices' | 'parcels'>
+export type SellerOrderSummary = Omit<
+  SellerOrderView,
+  'invoices' | 'parcels' | 'packageSizes'
+>
 
 /** One row of the administrators' order list. */
 export interface AdminOrderSummary {

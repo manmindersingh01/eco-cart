@@ -168,6 +168,10 @@ test('SO01 seller orders, isolation, cursors and invoice errors', async ({
       .poll(
         async () => {
           await seller.reload()
+          // The order streams in after the page loads; count once it shows.
+          await expect(
+            seller.getByRole('heading', { name: 'Your invoices', exact: true }),
+          ).toBeVisible()
           return seller
             .getByRole('link', { name: 'Download PDF', exact: true })
             .count()

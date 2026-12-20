@@ -483,7 +483,12 @@ describe('delivery', () => {
         findVerifiedPurchase(tx, buyer.context.userId, items[0]!.product.id),
       )
     expect(await verified()).toBeNull()
-    const delivered = await markShipmentDelivered(web, pune, parcel(first))
+    const delivered = await markShipmentDelivered(
+      web,
+      { queue },
+      pune,
+      parcel(first),
+    )
     expect(delivered).toMatchObject({
       status: 'delivered',
       deliveredAt: expect.any(Date),
@@ -491,7 +496,7 @@ describe('delivery', () => {
     let [row] = await owner.select().from(orders).where(eq(orders.id, order.id))
     expect(row).toMatchObject({ status: 'confirmed', paidAt: null })
 
-    await markShipmentDelivered(web, bengaluru, parcel(second))
+    await markShipmentDelivered(web, { queue }, bengaluru, parcel(second))
     ;[row] = await owner.select().from(orders).where(eq(orders.id, order.id))
     expect(row).toMatchObject({
       status: 'completed',
@@ -505,7 +510,7 @@ describe('delivery', () => {
     expect(payment?.status).toBe('captured')
 
     // Again changes nothing.
-    await markShipmentDelivered(web, pune, parcel(first))
+    await markShipmentDelivered(web, { queue }, pune, parcel(first))
     const completions = await owner
       .select()
       .from(orderEvents)
@@ -536,10 +541,10 @@ describe('delivery', () => {
     const { order } = await placed()
     const view = await dispatch(order.id, pune)
     const parcel = view.lines[0]!.shipment!.id
-    await expect(markShipmentDelivered(web, bengaluru, parcel)).rejects.toThrow(
-      NotFoundError,
-    )
-    await markShipmentDelivered(web, admin, parcel, '203.0.113.9')
+    await expect(
+      markShipmentDelivered(web, { queue }, bengaluru, parcel),
+    ).rejects.toThrow(NotFoundError)
+    await markShipmentDelivered(web, { queue }, admin, parcel, '203.0.113.9')
     const [entry] = await owner
       .select()
       .from(auditLogs)

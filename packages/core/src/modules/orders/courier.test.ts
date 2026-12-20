@@ -14,6 +14,7 @@ import {
   payments,
   productVariants,
   sellerLedgerEntries,
+  sellers,
   shipments,
   shipmentTrackingEvents,
 } from '../../db/schema/index.ts'
@@ -52,7 +53,11 @@ import {
   refreshCourierTracking,
   requestCourierBooking,
 } from './courier.ts'
-import { cancelOwnOrder, markShipmentDelivered } from './fulfilment.ts'
+import {
+  cancelOwnOrder,
+  dispatchLines,
+  markShipmentDelivered,
+} from './fulfilment.ts'
 import { getBuyerOrder, getSellerOrder } from './views.ts'
 
 const pools: DatabasePool[] = []
@@ -221,11 +226,27 @@ const stockOf = async (variantId: string) =>
       .where(eq(productVariants.id, variantId))
   )[0]!.stock
 
+/** Where a seller's order emails go: their business email. */
+const sellerAddress = async (sellerId: string) =>
+  (
+    await owner
+      .select({ email: sellers.supportEmail })
+      .from(sellers)
+      .where(eq(sellers.id, sellerId))
+  )[0]?.email
+
 const emailsTo = (email: string) =>
   owner
-    .select({ template: emailOutbox.template, payload: emailOutbox.payload })
+    .select({
+      template: emailOutbox.template,
+      payload: sql<Record<string, unknown>>`${emailOutbox.payload}`,
+    })
     .from(emailOutbox)
     .where(eq(emailOutbox.toEmail, email))
+    .orderBy(asc(emailOutbox.id))
+
+const templatesTo = async (address: string) =>
+  (await emailsTo(address)).map((mail) => mail.template)
 
 /** The courier moves the parcel and Shiprocket tells our webhook. */
 const report = (awb: string, code: number, at?: Date) =>
@@ -279,22 +300,25 @@ describe('booking a pickup', () => {
     expect(
       (await storage.read(labelKey(row.id)))?.subarray(0, 5).toString(),
     ).toBe('%PDF-')
-    const dispatched = (await emailsTo(email)).filter(
-      (mail) => mail.template === 'dispatched',
-    )
-    expect(dispatched).toHaveLength(1)
-    expect(dispatched[0]!.payload).toMatchObject({
-      courierName: 'Delhivery Surface',
-      trackingNumber: row.trackingNumber,
-    })
+    // Ready to ship, not shipped: the buyer hears once the courier has it.
+    const shippedEmails = async () =>
+      (await emailsTo(email)).filter((mail) => mail.template === 'dispatched')
+    expect(await shippedEmails()).toHaveLength(0)
 
     // A second run of the job (a retry after a lost answer) books nothing more.
     const created = fake.orders.size
     await bookCourier(jobDeps(), row.id)
     expect(fake.orders.size).toBe(created)
-    expect(
-      (await emailsTo(email)).filter((mail) => mail.template === 'dispatched'),
-    ).toHaveLength(1)
+
+    await report(row.trackingNumber!, 42)
+    const [shippedEmail] = await shippedEmails()
+    expect(shippedEmail!.payload).toMatchObject({
+      courierName: 'Delhivery Surface',
+      trackingNumber: row.trackingNumber,
+    })
+    expect((await shipmentRow(row.id)).pickedUpAt).not.toBeNull()
+    await report(row.trackingNumber!, 18)
+    expect(await shippedEmails()).toHaveLength(1)
 
     // The seller downloads the label; the buyer sees the parcel and its tracking.
     const { url } = await getShippingLabel(web, storage, pune, row.id)
@@ -303,9 +327,9 @@ describe('booking a pickup', () => {
       getBuyerOrder(tx, buyer, photos, order.id),
     )
     expect(mine.parcels).toHaveLength(1)
-    expect(mine.parcels[0]!.tracking.map((event) => event.status)).toEqual([
-      'PICKUP SCHEDULED',
-    ])
+    expect(mine.parcels[0]!.tracking.map((event) => event.status)).toEqual(
+      expect.arrayContaining(['PICKUP SCHEDULED', 'PICKED UP', 'IN TRANSIT']),
+    )
   })
 
   test('one pickup address per seller address, registered once', async () => {
@@ -508,10 +532,10 @@ describe('what the courier reports', () => {
   test('a parcel the seller may not mark delivered, but an administrator may', async () => {
     const { order } = await placed()
     const row = await booked(order.id)
-    await expect(markShipmentDelivered(web, pune, row.id)).rejects.toThrow(
-      'Shiprocket marks this parcel delivered',
-    )
-    await markShipmentDelivered(web, admin, row.id)
+    await expect(
+      markShipmentDelivered(web, { queue }, pune, row.id),
+    ).rejects.toThrow('Shiprocket marks this parcel delivered')
+    await markShipmentDelivered(web, { queue }, admin, row.id)
     expect((await orderRow(order.id)).status).toBe('completed')
   })
 
@@ -669,6 +693,95 @@ describe('what the courier reports', () => {
     await report(row.trackingNumber!, 18, new Date(Date.now() + 60_000))
     await report(row.trackingNumber!, 42, new Date(Date.now() - 60_000))
     expect((await shipmentRow(row.id)).courierStatus).toBe('IN TRANSIT')
+  })
+})
+
+describe('emails along the way', () => {
+  test('the seller hears of a new order, and the buyer of every step to the door', async () => {
+    const { order, email } = await placed()
+    const sellerEmail = (await sellerAddress(pune.sellerId))!
+    const news = (await emailsTo(sellerEmail)).filter(
+      (mail) =>
+        mail.template === 'seller_new_order' &&
+        mail.payload.orderNumber === order.orderNumber,
+    )
+    expect(news).toHaveLength(1)
+    expect(news[0]!.payload).toMatchObject({
+      paymentMethod: 'cod',
+      lines: [expect.objectContaining({ quantity: 2 })],
+    })
+
+    const row = await booked(order.id)
+    await report(row.trackingNumber!, 42)
+    await report(row.trackingNumber!, 18)
+    await report(row.trackingNumber!, 17)
+    await report(row.trackingNumber!, 21)
+    await report(row.trackingNumber!, 17)
+    await report(row.trackingNumber!, 7)
+    const steps = (await templatesTo(email)).filter((template) =>
+      [
+        'dispatched',
+        'out_for_delivery',
+        'delivery_attempted',
+        'delivered',
+      ].includes(template),
+    )
+    expect(steps).toEqual([
+      'dispatched',
+      'out_for_delivery',
+      'delivery_attempted',
+      'out_for_delivery',
+      'delivered',
+    ])
+    const [outForDelivery] = (await emailsTo(email)).filter(
+      (mail) => mail.template === 'out_for_delivery',
+    )
+    // The buyer keeps the cash ready.
+    expect(outForDelivery!.payload).toMatchObject({
+      collectPaise: (await orderRow(order.id)).totalPaise,
+    })
+  })
+
+  test('a parcel the seller sends themselves is delivered with an email too', async () => {
+    const { order, email } = await placed()
+    const view = await dispatchLines(web, { queue, photos }, pune, order.id, {
+      lineIds: await lineIdsOf(order.id, pune),
+      courierName: 'Delhivery',
+      trackingNumber: 'DLV7654321',
+    })
+    await markShipmentDelivered(
+      web,
+      { queue },
+      pune,
+      view.lines[0]!.shipment!.id,
+    )
+    expect(await templatesTo(email)).toContain('delivered')
+  })
+
+  test('the seller hears when an order is cancelled, and when a parcel comes back', async () => {
+    const cancelled = await placed()
+    await cancelOwnOrder(
+      web,
+      { queue, photos },
+      cancelled.buyer,
+      cancelled.order.id,
+      {},
+    )
+    const returned = await placed()
+    const row = await booked(returned.order.id)
+    await report(row.trackingNumber!, 42)
+    await report(row.trackingNumber!, 10)
+    const sellerEmail = (await sellerAddress(pune.sellerId))!
+    const about = async (orderNumber: string) =>
+      (await emailsTo(sellerEmail))
+        .filter(
+          (mail) =>
+            mail.template === 'seller_order_cancelled' &&
+            mail.payload.orderNumber === orderNumber,
+        )
+        .map((mail) => mail.payload.kind)
+    expect(await about(cancelled.order.orderNumber)).toEqual(['cancelled'])
+    expect(await about(returned.order.orderNumber)).toEqual(['returned'])
   })
 })
 

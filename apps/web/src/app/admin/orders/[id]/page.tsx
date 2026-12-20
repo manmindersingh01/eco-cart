@@ -22,7 +22,7 @@ import { getDatabase } from '@/lib/db'
 import { formatIndianDate, formatInr, formatStatusLabel } from '@/lib/format'
 import {
   courierStatusLabel,
-  LINE_STATUS,
+  lineStatusOf,
   PAYMENT_STATE,
   PROGRESS,
 } from '@/lib/order-display'
@@ -138,8 +138,8 @@ async function Order({
                       </div>
                     </div>
                     <div>
-                      <StatusBadge tone={LINE_STATUS[line.status].tone}>
-                        {LINE_STATUS[line.status].label}
+                      <StatusBadge tone={lineStatusOf(line).tone}>
+                        {lineStatusOf(line).label}
                       </StatusBadge>
                     </div>
                     <dl className="grid grid-cols-2 gap-3 text-sm">
@@ -245,6 +245,14 @@ async function Order({
                       includeTime: true,
                     })}
                   </p>
+                  {parcel.pickedUpAt ? (
+                    <p>
+                      Picked up{' '}
+                      {formatIndianDate(parcel.pickedUpAt, {
+                        includeTime: true,
+                      })}
+                    </p>
+                  ) : null}
                   {parcel.deliveredAt ? (
                     <p>
                       Delivered{' '}

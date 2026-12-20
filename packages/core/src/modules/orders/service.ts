@@ -13,7 +13,12 @@ import { giveBackCouponUse } from '../cart/coupons.ts'
 import { giveBackStock, lockStock } from '../catalogue/stock.ts'
 import { issueInvoices } from '../invoices/service.ts'
 import { recordSales } from '../ledger/service.ts'
-import { queueOrderPlacedEmail } from '../notifications/service.ts'
+import {
+  queueOrderPlacedEmail,
+  queueSellerNewOrderEmail,
+  queueSellerOrderCancelledEmail,
+} from '../notifications/service.ts'
+import { getSellerContacts } from '../sellers/service.ts'
 
 /*
  * Orders (design doc 5.7). Checkout creates them (backend spec step 12), and
@@ -174,8 +179,9 @@ export async function orderLines(
 /**
  * What confirming an order sets in motion, in the confirming transaction:
  * the sellers' sale and commission entries, one GST invoice per seller
- * (step 14), and the order placed email. Cash on delivery confirms at
- * checkout; an online payment confirms when Razorpay reports it captured.
+ * (step 14), the order placed email, and each seller's new order email with
+ * their own lines (step 21). Cash on delivery confirms at checkout; an
+ * online payment confirms when Razorpay reports it captured.
  */
 export async function onOrderConfirmed(
   tx: Transaction,
@@ -231,6 +237,64 @@ export async function onOrderConfirmed(
         deliveryPaise: order.deliveryPaise,
         totalPaise: order.totalPaise,
         shippingAddress: order.shippingAddress,
+      },
+    )
+  }
+  const bySeller = Map.groupBy(items, (item) => item.sellerId)
+  const contacts = await getSellerContacts(tx, [...bySeller.keys()])
+  for (const [sellerId, own] of bySeller) {
+    const seller = contacts.get(sellerId)
+    if (!seller) continue
+    await queueSellerNewOrderEmail(
+      tx,
+      queue,
+      { userId: seller.ownerUserId, email: seller.supportEmail },
+      {
+        orderNumber: order.orderNumber,
+        sellerName: seller.displayName,
+        placedAt: order.placedAt.toISOString(),
+        paymentMethod: order.paymentMethod === 'cod' ? 'cod' : 'razorpay',
+        lines: own.map((item) => ({
+          title: item.title,
+          options: item.options,
+          quantity: item.quantity,
+          lineTotalPaise: item.lineTotalPaise,
+        })),
+      },
+    )
+  }
+}
+
+/**
+ * Tells each seller with lines among `lines` that they were cancelled, or
+ * came back undelivered (`returned`), so nobody packs or chases them.
+ */
+export async function queueSellersCancelledEmails(
+  tx: Transaction,
+  queue: JobQueue,
+  order: OrderRow,
+  lines: readonly OrderItemRow[],
+  change: { kind: 'cancelled' | 'returned'; reason: string },
+): Promise<void> {
+  const bySeller = Map.groupBy(lines, (line) => line.sellerId)
+  const contacts = await getSellerContacts(tx, [...bySeller.keys()])
+  for (const [sellerId, own] of bySeller) {
+    const seller = contacts.get(sellerId)
+    if (!seller) continue
+    await queueSellerOrderCancelledEmail(
+      tx,
+      queue,
+      { userId: seller.ownerUserId, email: seller.supportEmail },
+      {
+        orderNumber: order.orderNumber,
+        sellerName: seller.displayName,
+        kind: change.kind,
+        reason: change.reason,
+        lines: own.map((line) => ({
+          title: line.title,
+          options: line.options,
+          quantity: line.quantity,
+        })),
       },
     )
   }

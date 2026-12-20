@@ -151,8 +151,11 @@ async function readinessIssues(
     .select({ status: productVideos.status })
     .from(productVideos)
     .where(eq(productVideos.productId, product.id))
-  const [activeVariant] = await tx
-    .select({ id: productVariants.id })
+  const active = await tx
+    .select({
+      sku: productVariants.sku,
+      packageWeightGrams: productVariants.packageWeightGrams,
+    })
     .from(productVariants)
     .where(
       and(
@@ -160,7 +163,10 @@ async function readinessIssues(
         eq(productVariants.isActive, true),
       ),
     )
-    .limit(1)
+    .orderBy(asc(productVariants.sortOrder), asc(productVariants.id))
+  const unpacked = active
+    .filter((variant) => variant.packageWeightGrams === null)
+    .map((variant) => variant.sku)
   const category = (await loadCategoryTree(tx)).byId(product.categoryId)
   const anyReady = photos.some((photo) => photo.status === 'ready')
   const issues = [
@@ -176,9 +182,13 @@ async function readinessIssues(
     video?.status === 'processing'
       ? 'Wait until the video has been processed, which takes up to a few minutes'
       : null,
-    activeVariant
+    active.length > 0
       ? null
       : 'Make at least one variant active; a listing needs a price',
+    // Couriers charge by the packed parcel, as on other marketplaces.
+    unpacked.length > 0
+      ? `Add the packed weight and size of ${unpacked.join(', ')}; the courier needs them`
+      : null,
     product.hsnCode || category?.defaultHsnCode
       ? null
       : 'hsnCode is required, because the category has no default HSN code',

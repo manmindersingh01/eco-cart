@@ -6,6 +6,11 @@ import type { JobQueue } from '../../lib/queue.ts'
 import { SEND_EMAIL_QUEUE, SEND_SMS_QUEUE } from './jobs.ts'
 import {
   cancelledSubject,
+  deliveredSubject,
+  deliveryAttemptedSubject,
+  outForDeliverySubject,
+  sellerNewOrderSubject,
+  sellerOrderCancelledSubject,
   dispatchedSubject,
   orderPlacedSubject,
   otpEmailSubject,
@@ -14,6 +19,10 @@ import {
 } from './templates.ts'
 import type {
   CancelledPayload,
+  CourierProgressPayload,
+  DeliveredPayload,
+  SellerNewOrderPayload,
+  SellerOrderCancelledPayload,
   DispatchedPayload,
   EmailOtpPurpose,
   OrderPlacedPayload,
@@ -36,6 +45,11 @@ export interface OutboxEmail {
     | 'cancelled'
     | 'refund_recorded'
     | 'seller_application'
+    | 'out_for_delivery'
+    | 'delivery_attempted'
+    | 'delivered'
+    | 'seller_new_order'
+    | 'seller_order_cancelled'
   subject: string
   payload: Record<string, unknown>
 }
@@ -195,5 +209,75 @@ export async function queueRefundRecordedEmail(
     template: 'refund_recorded',
     subject: refundRecordedSubject(refund.orderNumber),
     payload: refund,
+  })
+}
+
+/* Courier progress and the seller's order emails (backend spec step 21). */
+
+/** Tells the buyer their parcel is out for delivery, or that delivery failed. */
+export async function queueCourierProgressEmail(
+  tx: Transaction,
+  queue: JobQueue,
+  to: { userId: string; email: string },
+  kind: 'out_for_delivery' | 'delivery_attempted',
+  parcel: CourierProgressPayload,
+): Promise<number | null> {
+  return queueEmail(tx, queue, {
+    userId: to.userId,
+    to: to.email,
+    template: kind,
+    subject:
+      kind === 'out_for_delivery'
+        ? outForDeliverySubject(parcel.orderNumber)
+        : deliveryAttemptedSubject(parcel.orderNumber),
+    payload: parcel,
+  })
+}
+
+/** Tells the buyer a parcel has been delivered. */
+export async function queueDeliveredEmail(
+  tx: Transaction,
+  queue: JobQueue,
+  to: { userId: string; email: string },
+  parcel: DeliveredPayload,
+): Promise<number | null> {
+  return queueEmail(tx, queue, {
+    userId: to.userId,
+    to: to.email,
+    template: 'delivered',
+    subject: deliveredSubject(parcel.orderNumber),
+    payload: parcel,
+  })
+}
+
+/** Tells a seller about their lines of a new order, to pack and dispatch. */
+export async function queueSellerNewOrderEmail(
+  tx: Transaction,
+  queue: JobQueue,
+  to: { userId: string; email: string },
+  order: SellerNewOrderPayload,
+): Promise<number | null> {
+  return queueEmail(tx, queue, {
+    userId: to.userId,
+    to: to.email,
+    template: 'seller_new_order',
+    subject: sellerNewOrderSubject(order.orderNumber),
+    payload: order,
+  })
+}
+
+/** Tells a seller that their lines of an order were cancelled or came back. */
+export async function queueSellerOrderCancelledEmail(
+  tx: Transaction,
+  queue: JobQueue,
+  to: { userId: string; email: string },
+  order: SellerOrderCancelledPayload,
+): Promise<number | null> {
+  return queueEmail(tx, queue, {
+    userId: to.userId,
+    to: to.email,
+    template: 'seller_order_cancelled',
+    subject: sellerOrderCancelledSubject(order.orderNumber, order.kind),
+    payload: order,
   })
 }

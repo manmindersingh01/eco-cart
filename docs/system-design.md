@@ -523,6 +523,8 @@ product_variants
   mrp_paise    bigint  CHECK (mrp_paise >= price_paise)
   stock        int     CHECK (stock >= 0)
   is_active    boolean
+  package_weight_grams, package_length_cm, package_breadth_cm, package_height_cm
+               int, nullable   one unit as packed for the courier; all four or none
   sort_order   int     the seller's order, for example S, M, L
   created_at, updated_at
   UNIQUE (product_id, sku)
@@ -591,6 +593,10 @@ The `content_hash` column means an embedding is only regenerated when the underl
 The `text` row holds the vector of the product's text, and each `image` row holds the vector of one product image, both from the same multimodal model.
 Because they share one space, a typed query can match a photo and an uploaded photo can match a description.
 Changing the embedding model means a one-off re-embed job, because vectors from different models cannot be compared.
+
+Each variant carries the weight and size of one unit as packed for the courier (decided 20 December 2026), as Flipkart, Amazon, and Meesho keep them per SKU: couriers charge by the larger of the actual weight and the volumetric weight (length × breadth × height ÷ 5,000).
+A listing needs them on every active variant before it goes on sale, and the seller may change them at any time, like price and stock.
+When the seller marks an order ready to ship, they fill in the parcel, which the seller can still change for that parcel, for example when several units share one box.
 
 ### 5.6 Cart and promotions
 
@@ -698,6 +704,7 @@ shipments
   tracking_checked_at   timestamptz      when the refresh job last asked Shiprocket
   label_storage_key     text, nullable   the shipping label PDF, copied into the private bucket
   failure_reason        text, nullable   why a booking failed, shown to the seller
+  picked_up_at          timestamptz, nullable   when the courier collected a Shiprocket parcel
   dispatched_at, delivered_at, cancelled_at, returned_at
   created_by            uuid FK users
   created_at, updated_at
@@ -1002,7 +1009,9 @@ email_outbox
   id                   bigserial PK
   user_id              uuid, nullable
   to_email             text
-  template             text   otp | order_placed | payment_received | dispatched | cancelled | refund_recorded | seller_application
+  template             text   otp | order_placed | payment_received | dispatched | out_for_delivery |
+                              delivery_attempted | delivered | cancelled | refund_recorded |
+                              seller_application | seller_new_order | seller_order_cancelled
   subject              text
   payload              jsonb
   status               text   queued | sent | failed
@@ -1090,7 +1099,7 @@ Listing details change only in `draft` and `rejected`; price, MRP, stock, and a 
 
 1. A seller creates a listing by hand, from photographs with the AI listing builder, or through a catalogue import. Every path produces a product in `draft`.
 2. On submit the product moves to `pending_review`, a `product_moderation` row is created, and a screening job runs.
-   A listing that could not be sold as it is (no ready photo, a main photo that could not be used, a photo or video still being processed, no active variant, no HSN code from the product or its category, or an inactive category or brand) is refused at once with a list of what to fix.
+   A listing that could not be sold as it is (no ready photo, a main photo that could not be used, a photo or video still being processed, no active variant, an active variant without its packed weight and size, no HSN code from the product or its category, or an inactive category or brand) is refused at once with a list of what to fix.
 3. The screening job runs deterministic checks first (prohibited terms from platform settings as whole words, a price 70% or more below its MRP, an empty description; the database already refuses a price above the MRP), then asks the text model whether the title and description describe a prohibited category and the vision model whether any image is unusable (both DeepSeek V4.1 Flash through OpenRouter), and stores flags and a risk level on the moderation row.
 4. An administrator sees the queue sorted by risk, highest first and then oldest first, approves (only once screening has finished) or rejects with a reason, and the decision is written to the moderation row, the product, and `audit_logs`.
 5. On approval the product's GST rate is copied from its category (an administrator may choose another current rate), its HSN code is its own or the category's default, its first publication time is set, its search text and summary fields are rebuilt, embeddings are queued, and the product page cache tag is revalidated.
@@ -1132,20 +1141,25 @@ A seller sees their order lines grouped by order, picks the lines travelling in 
 
 With Shiprocket (decided 19 December 2026), EcoKart books the courier:
 
-1. The seller weighs and measures the packed parcel and asks for a pickup.
+1. The seller packs the order and marks it ready to ship: every waiting line starts selected, and the parcel's weight and size are filled in from the listings (the weights added up, the longest length, the widest breadth, and the units stacked in height), which the seller checks against the packed box.
+   This is how the large Indian marketplaces work: nothing is booked when the order is placed, and one action by the seller books the pickup and makes the label (decided 20 December 2026).
    In one transaction the service creates a `shipments` row in `booking`, moves the lines to `dispatched` (so the buyer can no longer cancel under the courier), writes the events, and queues the booking job.
    For cash on delivery it also fixes what the courier collects: the parcel's lines after their coupon share, plus the delivery charge on the order's first parcel, so the parcels of one order add up to what the buyer owes.
 2. The worker books the parcel, saving each answer before the next call, so a retry carries on where the last attempt stopped: it registers the seller's address as a Shiprocket pickup location the first time, creates the Shiprocket order, lets Shiprocket assign the courier and the AWB by the account's courier rules, schedules the pickup, and copies the shipping label into the private bucket.
-   Then the parcel becomes `dispatched`, and the buyer gets the dispatched email with the tracking link.
+   Then the parcel becomes `dispatched`: ready to ship, waiting for the courier to collect it.
 3. If Shiprocket refuses the parcel (for example, no courier serves the pincode), or cannot be reached for about 20 minutes, the booking fails: anything made at Shiprocket is cancelled, the lines go back to the seller's queue, and the seller sees Shiprocket's reason.
 4. Until the courier collects it, the seller or an administrator can cancel the pickup; Shiprocket cancels its order first, then the lines go back to the queue.
 5. Shiprocket reports the parcel's progress to our webhook, and a job every hour asks it about parcels nothing was heard of for three hours, so a lost report never leaves a parcel undelivered for good.
    Each report is kept once in `shipment_tracking_events`, and the buyer sees the courier's latest status and the history.
+   The first report after the courier collects the parcel records `picked_up_at` and sends the buyer the "on its way" email with the tracking link: the parcel has shipped, as on other marketplaces.
+   The buyer is also emailed when it is out for delivery (with the cash to keep ready for cash on delivery), when a delivery attempt fails and the courier will try again, and when it is delivered.
    A delivered report marks the parcel delivered exactly as a seller would, which completes the order and records the cash.
    A parcel the courier brings back undelivered (RTO) cancels its lines, gives their stock back, and takes back what they earned the seller; when nothing else of the order is left, the whole order is cancelled with its invoices, its payment (an online one is flagged for refund), and the buyer's email.
    A lost or damaged parcel is flagged in the order history for an administrator.
 
-With their own courier, the seller enters the courier's name and tracking number; the service creates a `manual` shipment, updates the lines to `dispatched`, writes an event, and queues the dispatched email, and the seller marks it delivered later.
+With their own courier, the seller enters the courier's name and tracking number; the service creates a `manual` shipment, updates the lines to `dispatched`, writes an event, and queues the dispatched email, and the seller marks it delivered later, which emails the buyer too.
+
+Sellers are emailed at their business support email: about each new order once it is confirmed, with their own lines to pack, when an order of theirs is cancelled before dispatch, and when one of their parcels comes back undelivered.
 
 - Buyers can cancel an order while none of its lines are dispatched. Cancellation restores stock, reverses ledger entries, and for paid orders creates a refund task for the administrator.
 - Marking a shipment delivered sets the lines to `delivered`; when every line of an order is delivered or cancelled the order becomes `completed`.
@@ -1324,6 +1338,9 @@ When measurements show pressure, the steps are, in order, and none of them chang
 | GST rates that depend on price | Open | Clothing and footwear are taxed at 5% up to ₹2,500 a piece and 18% above it. An optional price limit and higher rate on the category, applied to each order line from its own price at checkout. Until the chartered accountant agrees, approval copies the category's single rate (backend spec, step 7); it must be settled before checkout freezes rates on order lines (step 12). | A rate per product set by hand, or separate categories per price band |
 | Delivery phone | Open | An Indian mobile number, because couriers call or text the person receiving the parcel (backend spec, step 10) | Any phone number in international format |
 | Courier booking | Decided 19 December 2026 by the project lead, moving it forward from the later phase in quotation 4.0 | Shiprocket, with one EcoKart account: EcoKart's wallet pays the couriers, Shiprocket's courier rules choose the courier, and cash on delivery is paid into EcoKart's bank account. Sellers keep the option of their own courier. Switched off while the `SHIPROCKET_*` settings are blank. | Each seller's own Shiprocket account, or manual courier entry only |
+| Packed weight and size, and ready to ship | Decided 20 December 2026 by the project lead: follow the large Indian marketplaces | The packed weight and size are kept on each variant and needed to go on sale; the seller marks an order ready to ship with them filled in, which books the pickup; the buyer is told it has shipped when the courier collects it, and gets out for delivery, failed delivery, and delivered emails; sellers get new order and cancelled or returned emails | Weight and size typed at dispatch only |
+| Dispatch deadline | Open | Not built yet. The marketplaces give each order a dispatch-by date from the seller's handling time, show the orders close to it, and cancel orders not dispatched in time | No deadline, as now |
+| Buyer cancelling a parcel that is ready to ship | Open | Not allowed, as now: the buyer can cancel until the seller marks the order ready to ship. The marketplaces let the buyer cancel until the courier collects it, which needs the pickup cancelled at Shiprocket during the cancellation | Allow it until pickup |
 | A cash on delivery parcel sent with the seller's own courier | Open | Allowed, as before Shiprocket. The cash then reaches the seller while the ledger says EcoKart owes them the sale, so either cash on delivery orders must go through Shiprocket, or the ledger needs an entry for cash the seller collected | Require Shiprocket for cash on delivery |
 | Part of an order coming back undelivered | Open | Its lines are cancelled, stock and ledger are corrected, and the seller's invoice is cancelled when all their lines came back; the money is flagged in the order history for an administrator: a refund in the Razorpay dashboard for an online order, or less cash collected for cash on delivery. A partial refund outside a return has no screen yet. | A screen to record a partial refund of undelivered lines |
 

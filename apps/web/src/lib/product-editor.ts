@@ -3,8 +3,13 @@ import {
   parseWholeNumber,
   paiseToRupeeInput,
 } from './admin-settings'
+import {
+  packageFieldsOf,
+  parsePackageSize,
+  type PackageSizeFields,
+} from './package-size'
 import type { ProductStatus } from './seller-products'
-import type { VideoView } from '@ecokart/core'
+import type { PackageSize, VideoView } from '@ecokart/core'
 
 export type ProductVariant = {
   id: string
@@ -14,6 +19,7 @@ export type ProductVariant = {
   mrpPaise: number
   stock: number
   isActive: boolean
+  packageSize: PackageSize | null
 }
 
 export type ProductImage = {
@@ -79,6 +85,7 @@ export type VariantEditValues = {
   mrpRupees: string
   stock: string
   isActive: boolean
+  packageSize: PackageSizeFields
 }
 
 type Result<T> =
@@ -178,6 +185,7 @@ export function variantValues(
     mrpRupees: paiseToRupeeInput(variant.mrpPaise),
     stock: String(variant.stock),
     isActive: variant.isActive,
+    packageSize: packageFieldsOf(variant.packageSize),
   }
 }
 
@@ -202,6 +210,11 @@ export function serialiseVariantChanges(
     issues.push('stock must be at most 1000000')
   if (price.ok && mrp.ok && mrp.value < price.value)
     issues.push('mrpPaise must be at least pricePaise')
+  // Once entered, the packed size stays: a listing needs it to be sold.
+  const packageSize = parsePackageSize(current.packageSize, {
+    required: Object.values(initial.packageSize).some((value) => value !== ''),
+  })
+  if (!packageSize.ok) issues.push(...packageSize.issues)
   if (identityEditable) {
     if (!current.sku.trim()) issues.push('sku must not be empty')
     optionNames.forEach((name, index) => {
@@ -233,6 +246,11 @@ export function serialiseVariantChanges(
     changes.mrpPaise = mrp.value
   if (stock.ok && current.stock !== initial.stock) changes.stock = stock.value
   if (current.isActive !== initial.isActive) changes.isActive = current.isActive
+  if (
+    packageSize.ok &&
+    JSON.stringify(current.packageSize) !== JSON.stringify(initial.packageSize)
+  )
+    changes.packageSize = packageSize.value
   return { ok: true, value: Object.keys(changes).length ? changes : null }
 }
 

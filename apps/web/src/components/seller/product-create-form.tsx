@@ -11,7 +11,9 @@ import {
   Textarea,
 } from '@/components/ui/form-controls'
 import { PageHeader } from '@/components/ui/page-header'
+import { PackageSizeInputs } from '@/components/seller/package-size-fields'
 import { issuesFor } from '@/lib/admin-settings'
+import { emptyPackageFields } from '@/lib/package-size'
 import { ApiError, apiRequest } from '@/lib/api-client'
 import { useClientReady } from '@/lib/use-client-ready'
 import {
@@ -51,6 +53,7 @@ const initialValues: ProductFormValues = {
       mrpRupees: '',
       stock: '0',
       isActive: true,
+      packageSize: emptyPackageFields(),
     },
   ],
 }
@@ -164,6 +167,7 @@ export function ProductCreateForm() {
         mrpRupees: '',
         stock: '0',
         isActive: true,
+        packageSize: emptyPackageFields(),
       },
     ])
   }
@@ -788,6 +792,23 @@ function VariantEditor({
         />
         <span className="font-medium">Active variant</span>
       </label>
+      <fieldset className="grid gap-2 sm:col-span-2 lg:col-span-4">
+        <legend className="mb-1 font-medium">Packed for the courier</legend>
+        <p className="text-sm text-muted">
+          One unit in its box, as you hand it to the courier. Couriers charge by
+          the larger of its weight and its size, and pickups are booked with it.
+        </p>
+        <PackageSizeInputs
+          prefix={`variant-package-${variant.id}`}
+          values={variant.packageSize}
+          onChange={(packageSize) =>
+            onChange((current) => ({ ...current, packageSize }))
+          }
+          disabled={disabled}
+          required
+          error={(field) => fieldError(`packageSize.${field}`)}
+        />
+      </fieldset>
       {canRemove ? (
         <div className="sm:col-span-2 lg:col-span-4">
           <Button variant="quiet" onClick={onRemove} disabled={disabled}>

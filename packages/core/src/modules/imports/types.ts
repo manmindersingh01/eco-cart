@@ -39,6 +39,10 @@ export const IMPORT_FIELDS = [
   'brand',
   'hsnCode',
   'minOrderQuantity',
+  'packageWeightKg',
+  'packageLengthCm',
+  'packageBreadthCm',
+  'packageHeightCm',
 ] as const
 export type ImportField = (typeof IMPORT_FIELDS)[number]
 
@@ -116,6 +120,30 @@ export const IMPORT_FIELD_INFO: readonly ImportFieldInfo[] = [
     label: 'Minimum quantity',
     required: false,
     hint: 'The fewest a buyer may order, from 1 to 1,000; leave empty for 1',
+  },
+  {
+    field: 'packageWeightKg',
+    label: 'Package weight (kg)',
+    required: false,
+    hint: 'One unit as packed for the courier, in kilograms, such as 0.75; needed before the listing goes on sale, with the three sizes',
+  },
+  {
+    field: 'packageLengthCm',
+    label: 'Package length (cm)',
+    required: false,
+    hint: 'The packed box, a whole number of centimetres',
+  },
+  {
+    field: 'packageBreadthCm',
+    label: 'Package breadth (cm)',
+    required: false,
+    hint: 'The packed box, a whole number of centimetres',
+  },
+  {
+    field: 'packageHeightCm',
+    label: 'Package height (cm)',
+    required: false,
+    hint: 'The packed box, a whole number of centimetres',
   },
 ]
 

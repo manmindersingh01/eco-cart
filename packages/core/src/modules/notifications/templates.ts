@@ -286,3 +286,149 @@ export function renderSellerApplicationEmail(application: {
         ]
   return { text: lines.join('\n\n'), html: asHtml(lines) }
 }
+
+// Courier progress and the seller's order emails (backend spec step 21).
+
+type ShippedLine = {
+  title: string
+  options: Record<string, string>
+  quantity: number
+}
+
+const trackingLines = (parcel: {
+  courierName: string
+  trackingNumber: string
+  trackingUrl: string | null
+}) =>
+  [
+    `Courier: ${parcel.courierName}`,
+    `Tracking number: ${parcel.trackingNumber}`,
+    ...(parcel.trackingUrl ? [`Track it: ${parcel.trackingUrl}`] : []),
+  ].join('\n')
+
+export function outForDeliverySubject(orderNumber: string): string {
+  return `Your EcoKart order ${orderNumber} is out for delivery`
+}
+
+export function renderOutForDeliveryEmail(parcel: {
+  orderNumber: string
+  buyerName: string
+  lines: ShippedLine[]
+  courierName: string
+  trackingNumber: string
+  trackingUrl: string | null
+  collectPaise: number | null
+}): { text: string; html: string } {
+  const lines = [
+    `Hello ${parcel.buyerName},`,
+    `Your parcel from order ${parcel.orderNumber} is out for delivery and should reach you today.`,
+    parcel.lines.map(lineName).join('\n'),
+    parcel.collectPaise
+      ? `Please keep ${rupees(parcel.collectPaise)} ready: you pay the courier in cash when it arrives.`
+      : 'It is paid for, so there is nothing to pay the courier.',
+    trackingLines(parcel),
+  ]
+  return { text: lines.join('\n\n'), html: asHtml(lines) }
+}
+
+export function deliveryAttemptedSubject(orderNumber: string): string {
+  return `We could not deliver your EcoKart order ${orderNumber}`
+}
+
+export function renderDeliveryAttemptedEmail(parcel: {
+  orderNumber: string
+  buyerName: string
+  lines: ShippedLine[]
+  courierName: string
+  trackingNumber: string
+  trackingUrl: string | null
+  collectPaise: number | null
+}): { text: string; html: string } {
+  const lines = [
+    `Hello ${parcel.buyerName},`,
+    `The courier tried to deliver your parcel from order ${parcel.orderNumber} but could not.`,
+    parcel.lines.map(lineName).join('\n'),
+    `The courier will try again. Please keep your phone reachable${parcel.collectPaise ? ` and ${rupees(parcel.collectPaise)} ready in cash` : ''}. If it cannot be delivered, it goes back to the seller and the order is cancelled.`,
+    trackingLines(parcel),
+  ]
+  return { text: lines.join('\n\n'), html: asHtml(lines) }
+}
+
+export function deliveredSubject(orderNumber: string): string {
+  return `Your EcoKart order ${orderNumber} is delivered`
+}
+
+export function renderDeliveredEmail(parcel: {
+  orderNumber: string
+  buyerName: string
+  lines: ShippedLine[]
+}): { text: string; html: string } {
+  const lines = [
+    `Hello ${parcel.buyerName},`,
+    `Your parcel from order ${parcel.orderNumber} has been delivered.`,
+    parcel.lines.map(lineName).join('\n'),
+    'If something is wrong with an item, you can ask for a return from your order on EcoKart. You can also review what you bought there.',
+    'Thank you for shopping with EcoKart.',
+  ]
+  return { text: lines.join('\n\n'), html: asHtml(lines) }
+}
+
+export function sellerNewOrderSubject(orderNumber: string): string {
+  return `New EcoKart order ${orderNumber} to dispatch`
+}
+
+export function renderSellerNewOrderEmail(order: {
+  orderNumber: string
+  sellerName: string
+  placedAt: string
+  paymentMethod: 'razorpay' | 'cod'
+  lines: {
+    title: string
+    options: Record<string, string>
+    quantity: number
+    lineTotalPaise: number
+  }[]
+}): { text: string; html: string } {
+  const placed = orderDate.format(new Date(order.placedAt))
+  const lines = [
+    `Hello ${order.sellerName},`,
+    `You have a new order, ${order.orderNumber}, placed on ${placed}.`,
+    order.lines
+      .map((line) => `${lineName(line)}: ${rupees(line.lineTotalPaise)}`)
+      .join('\n'),
+    order.paymentMethod === 'cod'
+      ? 'The buyer pays cash on delivery.'
+      : 'The buyer has paid online.',
+    'Pack it and dispatch it from Orders in your EcoKart seller portal, where you can book the pickup and print the label.',
+  ]
+  return { text: lines.join('\n\n'), html: asHtml(lines) }
+}
+
+export function sellerOrderCancelledSubject(
+  orderNumber: string,
+  kind: 'cancelled' | 'returned',
+): string {
+  return kind === 'cancelled'
+    ? `EcoKart order ${orderNumber} is cancelled: do not dispatch it`
+    : `A parcel from EcoKart order ${orderNumber} is coming back to you`
+}
+
+export function renderSellerOrderCancelledEmail(order: {
+  orderNumber: string
+  sellerName: string
+  kind: 'cancelled' | 'returned'
+  reason: string
+  lines: ShippedLine[]
+}): { text: string; html: string } {
+  const lines = [
+    `Hello ${order.sellerName},`,
+    order.kind === 'cancelled'
+      ? `Order ${order.orderNumber} has been cancelled, so please do not dispatch these items. Reason: ${order.reason}`
+      : `The courier could not deliver these items from order ${order.orderNumber} and is bringing them back to you.`,
+    order.lines.map(lineName).join('\n'),
+    order.kind === 'cancelled'
+      ? 'Their stock is back on sale, and the sale is taken off your earnings.'
+      : 'They are cancelled, their stock is back on sale, and the sale is taken off your earnings. Check the parcel when it arrives.',
+  ]
+  return { text: lines.join('\n\n'), html: asHtml(lines) }
+}

@@ -737,6 +737,13 @@ const steps: Step[] = [
               pricePaise: 64_900,
               mrpPaise: 79_900,
               stock: 40,
+              // One box as packed for the courier.
+              packageSize: {
+                weightGrams: 450,
+                lengthCm: 20,
+                breadthCm: 14,
+                heightCm: 9,
+              },
             },
           ],
         }),
@@ -751,6 +758,12 @@ const steps: Step[] = [
           pricePaise: 74_900,
           mrpPaise: 89_900,
           stock: 25,
+          packageSize: {
+            weightGrams: 550,
+            lengthCm: 22,
+            breadthCm: 15,
+            heightCm: 10,
+          },
         }),
         201,
         'Adding a second variant',
@@ -1543,8 +1556,14 @@ const steps: Step[] = [
       }
 
       // The first order: booked, labelled, tracked, and delivered.
-      const first = await placeCashOrder()
       const since = Date.now() - 1000
+      const first = await placeCashOrder()
+      // The seller hears of the order at their business email.
+      const newOrderEmail = await emailSentTo(
+        `support-${tag}@example.test`,
+        since,
+        new RegExp(`${first.number} to dispatch`),
+      )
       const parcel = await bookPickup(first.id)
       const booked = courier.orderOfAwb(parcel.awb)
       if (!booked) fail('Shiprocket has no order for the AWB')
@@ -1553,11 +1572,6 @@ const steps: Step[] = [
           `the courier would collect ₹${booked.collectRupees}, but the buyer owes ${formatRupees(first.totalPaise)}`,
         )
       }
-      const email = await emailSentTo(
-        emails.buyer,
-        since,
-        /dispatch|shipped|on its way/i,
-      )
       const label = await seller.call(
         'GET',
         `/api/shipments/${parcel.id}/label?as=seller`,
@@ -1580,11 +1594,31 @@ const steps: Step[] = [
       const forged = await courierReports(parcel.awb, 42, 'not-the-token')
       if (forged.status !== 401)
         fail(`a webhook with a wrong token answered ${forged.status}`)
-      for (const code of [18, 17, 7]) {
+      // Ready to ship until the courier collects it; then the buyer hears.
+      const ready = expectStatus(
+        await buyer.get(`/api/account/orders/${first.id}`),
+        200,
+        'The buyer’s order before pickup',
+      )
+      if (pick(ready, 'order.parcels.0.pickedUpAt') !== null) {
+        fail('the parcel shows as picked up before the courier collected it')
+      }
+      for (const code of [42, 18, 17, 7]) {
         const answer = await courierReports(parcel.awb, code)
         if (answer.status !== 200)
           fail(`the courier's report ${code} answered ${answer.status}`)
       }
+      const shippedEmail = await emailSentTo(emails.buyer, since, /on its way/i)
+      const outEmail = await emailSentTo(
+        emails.buyer,
+        since,
+        /out for delivery/i,
+      )
+      const deliveredEmail = await emailSentTo(
+        emails.buyer,
+        since,
+        /is delivered/i,
+      )
       const delivered = expectStatus(
         await buyer.get(`/api/account/orders/${first.id}`),
         200,
@@ -1622,7 +1656,7 @@ const steps: Step[] = [
           `stock went ${stockBefore} -> ${stockAfter}, expected only the delivered 2 sold`,
         )
       }
-      return `${first.number} booked with ${parcel.courier} (AWB ${parcel.awb}), the courier collects ${formatRupees(first.totalPaise)}, label downloaded, the buyer got "${email}", delivered and paid after ${reports} courier reports; ${second.number} came back and was cancelled; stock ${stockBefore} -> ${stockAfter}; a forged webhook got ${forged.status}`
+      return `the seller got "${newOrderEmail}"; ${first.number} ready to ship with ${parcel.courier} (AWB ${parcel.awb}), the courier collects ${formatRupees(first.totalPaise)}, label downloaded; after pickup the buyer got "${shippedEmail}", "${outEmail}", and "${deliveredEmail}"; delivered and paid after ${reports} courier reports; ${second.number} came back and was cancelled; stock ${stockBefore} -> ${stockAfter}; a forged webhook got ${forged.status}`
     },
   },
   {

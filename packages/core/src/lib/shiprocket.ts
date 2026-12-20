@@ -364,6 +364,36 @@ export function courierOutcome(report: {
   return 'in_transit'
 }
 
+/**
+ * The two reports the buyer is emailed about, as on other marketplaces: out
+ * for delivery (17), and a delivery that failed and will be tried again
+ * (21, undelivered). Null for every other report.
+ */
+export function buyerMilestone(report: {
+  status: string
+  statusCode: number | null
+}): 'out_for_delivery' | 'delivery_attempted' | null {
+  const code = report.statusCode ?? CODES_OF_WORDS[report.status] ?? null
+  return code === 17
+    ? 'out_for_delivery'
+    : code === 21
+      ? 'delivery_attempted'
+      : null
+}
+
+/**
+ * The courier has collected the parcel: any report after the pickup, but
+ * not "out for pickup" (19), when the courier is still on the way to it.
+ */
+export function courierHasCollected(report: {
+  status: string
+  statusCode: number | null
+}): boolean {
+  const code = report.statusCode ?? CODES_OF_WORDS[report.status] ?? null
+  const outcome = courierOutcome(report)
+  return code !== 19 && outcome !== 'awaiting_pickup' && outcome !== 'cancelled'
+}
+
 /** Shiprocket's code for status words, when it sent words alone. */
 export const statusCodeOfWords = (status: string): number | null =>
   CODES_OF_WORDS[status] ?? null

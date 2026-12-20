@@ -161,6 +161,11 @@ export async function createTestProduct(
       pricePaise: 50_000,
       mrpPaise: 60_000,
       stock: 5,
+      // Packed for the courier, as a listing needs before it goes on sale.
+      packageWeightGrams: 400,
+      packageLengthCm: 20,
+      packageBreadthCm: 10,
+      packageHeightCm: 8,
     })
     .returning()
   return { product: product!, variant: variant! }

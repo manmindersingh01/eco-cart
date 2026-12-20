@@ -82,7 +82,18 @@ const newProduct = () =>
       categoryId,
       title: 'Coir Door Mat',
       variants: [
-        { sku: 'CDM-1', pricePaise: 49_900, mrpPaise: 59_900, stock: 20 },
+        {
+          sku: 'CDM-1',
+          pricePaise: 49_900,
+          mrpPaise: 59_900,
+          stock: 20,
+          packageSize: {
+            weightGrams: 900,
+            lengthCm: 30,
+            breadthCm: 20,
+            heightCm: 15,
+          },
+        },
       ],
     }),
   )

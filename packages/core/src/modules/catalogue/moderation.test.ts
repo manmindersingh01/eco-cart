@@ -42,6 +42,7 @@ import {
   createProduct,
   getOwnProduct,
   updateProduct,
+  updateVariant,
   type SellerContext,
 } from './products.ts'
 import { EMBED_PRODUCT_QUEUE } from './embeddings.ts'
@@ -109,6 +110,7 @@ const toothbrush = (overrides: Record<string, unknown> = {}) => ({
       pricePaise: 19_900,
       mrpPaise: 24_900,
       stock: 120,
+      packageSize: { weightGrams: 80, lengthCm: 21, breadthCm: 8, heightCm: 3 },
     },
     {
       sku: 'BTB-MED',
@@ -116,6 +118,7 @@ const toothbrush = (overrides: Record<string, unknown> = {}) => ({
       pricePaise: 19_900,
       mrpPaise: 24_900,
       stock: 80,
+      packageSize: { weightGrams: 80, lengthCm: 21, breadthCm: 8, heightCm: 3 },
     },
   ],
   ...overrides,
@@ -334,6 +337,32 @@ describe('submitProduct', () => {
       .where(eq(productImages.id, processing.id))
     await expect(submit(product.id)).resolves.toMatchObject({
       status: 'pending_review',
+    })
+  })
+
+  test('needs the packed weight and size of every active variant', async () => {
+    const product = await draft()
+    const [soft, medium] = product.variants
+    await as(seller, (tx) =>
+      updateVariant(tx, photos, seller, product.id, soft!.id, {
+        packageSize: null,
+      }),
+    )
+    expect(await validationIssues(submit(product.id))).toEqual([
+      'Add the packed weight and size of BTB-SOFT; the courier needs them',
+    ])
+    // An inactive variant is never sold, so it needs none.
+    await as(seller, (tx) =>
+      updateVariant(tx, photos, seller, product.id, soft!.id, {
+        isActive: false,
+      }),
+    )
+    expect((await submit(product.id)).status).toBe('pending_review')
+    expect(medium!.packageSize).toEqual({
+      weightGrams: 80,
+      lengthCm: 21,
+      breadthCm: 8,
+      heightCm: 3,
     })
   })
 

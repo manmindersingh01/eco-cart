@@ -140,6 +140,8 @@ try {
       DATABASE_URL: resources.database.workerUrl,
     },
     cwd,
+    // Read after a failure: every job the worker ran, and how it ended.
+    join(runDir, 'worker.log'),
   )
   envState.childPids.push(worker.child.pid!)
   let workerReady = false
@@ -167,6 +169,7 @@ try {
     ['dev', '--hostname', '127.0.0.1', '--port', String(port)],
     env,
     cwd,
+    join(runDir, 'web.log'),
   )
   envState.childPids.push(web.child.pid!)
   await pollUntil(

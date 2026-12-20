@@ -34,6 +34,12 @@ test('C01 C02 minimum boundaries and creation payload retain the value', () => {
           mrpRupees: '120',
           stock: '11',
           isActive: true,
+          packageSize: {
+            weightKg: '0.3',
+            lengthCm: '20',
+            breadthCm: '20',
+            heightCm: '8',
+          },
         },
       ],
     }),
