@@ -127,10 +127,19 @@ try {
   await prepareEnvironment(resources, origin)
   checkInterrupt()
   if (diagnostics === 'setup') throw new Error('Expected harness setup failure')
-  env.E2E_FIXTURES = JSON.stringify(
-    await prepareFixtures(env, resources.database.migrationUrl),
-  )
-  if (demo) await prepareDemoFixtures(env, resources.database.workerUrl)
+  if (demo) {
+    env.E2E_OPERATIONS_FIXTURES = JSON.stringify(
+      await prepareDemoFixtures(
+        env,
+        resources.database.workerUrl,
+        resources.database.migrationUrl,
+      ),
+    )
+  } else {
+    env.E2E_FIXTURES = JSON.stringify(
+      await prepareFixtures(env, resources.database.migrationUrl),
+    )
+  }
   checkInterrupt()
   worker = startNode(
     join(cwd, 'e2e/support/worker.ts'),
@@ -203,7 +212,9 @@ try {
       ? join(cwd, 'scripts/demo-flow.ts')
       : require.resolve('@playwright/test/cli'),
     demo ? ['--base-url', origin] : ['test', ...browserArgs],
-    env,
+    demo
+      ? { ...env, E2E_OPERATIONS_DATABASE_URL: resources.database.workerUrl }
+      : env,
     cwd,
   )
   envState.childPids.push(browsers.child.pid!)

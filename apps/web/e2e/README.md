@@ -47,6 +47,9 @@ Next.js regenerates route type files while serving pages; a concurrent typecheck
 It also seeds example products because the combined seller/buyer story purchases another seller's product.
 The demo now exercises applying to sell and combined-account shopping rather than skipping them.
 The demo starts its Razorpay stand-in on loopback and verifies payment confirmation, stock and ledger effects after a webhook replay.
+The isolated demo also verifies the seller operations grid, email-approved payment settings, and a scheduled payout with a held return.
+For that last step it ages only its own delivered test parcels and brings the preparation cutoff forward in the disposable database.
+The real worker prepares the batch, and the admin API records a simulated external transfer reference.
 The only allowed skip is the shopping assistant when AI is disabled.
 The redacted command summary belongs in task evidence, while raw local output is saved in that run's `demo.txt` and remains ignored.
 

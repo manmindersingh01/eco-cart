@@ -7,10 +7,14 @@ import {
   createPool,
   ensureAdministrator,
   formatRupees,
+  getPayoutBatch,
   loadAuthConfig,
   loadRazorpayConfig,
   loadShiprocketConfig,
+  PREPARE_PAYOUTS_QUEUE,
   requireEnv,
+  schema,
+  startJobQueue,
 } from '@ecokart/core'
 import {
   createTestVideo,
@@ -20,6 +24,8 @@ import {
   type FakeRazorpay,
   type FakeShiprocket,
 } from '@ecokart/core/testing'
+import { eq } from 'drizzle-orm'
+import { z } from 'zod'
 
 /*
  * Walks the whole marketplace story through the real HTTP APIs of a running
@@ -290,12 +296,16 @@ async function mailTo(email: string, limit: number) {
   )
 }
 
-async function codeSentTo(email: string, since: number): Promise<string> {
+async function codeSentTo(
+  email: string,
+  since: number,
+  subject = 'Your EcoKart sign-in code',
+): Promise<string> {
   return waitFor(
-    `the sign-in code for ${email}`,
+    `${subject} for ${email}`,
     async () => {
       for (const message of await mailTo(email, 5)) {
-        if (message.created < since) continue
+        if (message.created < since || message.subject !== subject) continue
         const full: unknown = await (
           await fetch(`${mailpitUrl}/api/v1/message/${message.id}`)
         ).json()
@@ -862,6 +872,18 @@ const steps: Step[] = [
           return item && item.risk !== null ? item : undefined
         },
       )
+      if (
+        !isRecord(screened.seller) ||
+        screened.seller.id !== story.sellerId ||
+        typeof screened.seller.displayName !== 'string'
+      ) {
+        fail('the moderation listing does not identify its seller')
+      }
+      expectStatus(
+        await seller.get('/api/admin/moderation'),
+        403,
+        'Seller opening admin moderation',
+      )
       const approved = expectStatus(
         await admin.post(`/api/admin/products/${story.productId}/approve`),
         200,
@@ -879,7 +901,7 @@ const steps: Step[] = [
         },
       )
       const flags = records(screened.flags).map((flag) => String(flag.detail))
-      return `screened as ${String(screened.risk)} risk${flags.length > 0 ? ` (${flags.join('; ')})` : ''}, approved (${approved.status}), live at /products/${story.productSlug}`
+      return `screened as ${String(screened.risk)} risk${flags.length > 0 ? ` (${flags.join('; ')})` : ''}, linked to ${screened.seller.displayName}, approved (${approved.status}), live at /products/${story.productSlug}`
     },
   },
   {
@@ -1825,6 +1847,386 @@ const steps: Step[] = [
     },
   },
 ]
+
+if (process.env.ECOKART_E2E === '1') {
+  steps.push({
+    name: 'A shared checkout reaches the seller grid and one eligible payout',
+    run: verifySellerOperations,
+  })
+}
+
+async function verifySellerOperations(): Promise<string> {
+  const runId = requireEnv('E2E_RUN_ID')
+  const databaseUrl = new URL(requireEnv('E2E_OPERATIONS_DATABASE_URL'))
+  if (
+    !/^[a-f0-9]{12}$/.test(runId) ||
+    !['127.0.0.1', 'localhost', '[::1]'].includes(databaseUrl.hostname) ||
+    !new RegExp(`^/ecokart_test_e2e_${runId}(?:_[a-z0-9_]+)?$`).test(
+      databaseUrl.pathname,
+    )
+  )
+    fail(
+      'the payout clock can only be advanced in this run’s isolated database',
+    )
+  if (!razorpay)
+    fail('the scheduled payout journey needs the Razorpay stand-in')
+
+  const fixture = z.object({ email: z.email(), variantId: z.uuid() })
+  const [first, second] = z
+    .tuple([fixture, fixture])
+    .parse(JSON.parse(requireEnv('E2E_OPERATIONS_FIXTURES')))
+  const firstSeller = new Browser()
+  const otherSeller = new Browser()
+  await signIn(firstSeller, first.email)
+  await signIn(otherSeller, second.email)
+  const sellerId = text(
+    expectStatus(
+      await firstSeller.get('/api/seller/profile'),
+      200,
+      'First seller',
+    ),
+    'seller.id',
+  )
+  const otherId = text(
+    expectStatus(
+      await otherSeller.get('/api/seller/profile'),
+      200,
+      'Second seller',
+    ),
+    'seller.id',
+  )
+  const context = {
+    role: 'admin',
+    userId: text(await admin.get('/api/me'), 'id'),
+  } as const
+  const pool = createPool(databaseUrl.href, 'demo-payout-clock')
+  const db = createDatabase(pool)
+  const queue = await startJobQueue(databaseUrl.href, 'demo-payout-tick')
+  try {
+    const snapshot = async () => ({
+      ledger: list(
+        expectStatus(
+          await seller.get('/api/seller/ledger?limit=100'),
+          200,
+          'Historical ledger',
+        ),
+        'items',
+      ).filter((item) => item.orderId === story.orderId),
+      invoices: list(
+        expectStatus(
+          await buyer.get(`/api/invoices?orderId=${story.orderId}`),
+          200,
+          'Historical invoices',
+        ),
+        'invoices',
+      ),
+    })
+    const historical = await snapshot()
+    if (historical.ledger.length === 0 || historical.invoices.length === 0)
+      fail('the historical order has no ledger or invoice evidence')
+
+    const since = Date.now() - 1000
+    const change = expectStatus(
+      await admin.post('/api/admin/settings/payment-change', {
+        commissionBps: 1250,
+        payoutIntervalDays: 1,
+      }),
+      202,
+      'Requesting the payment settings code',
+    )
+    const changed = async () =>
+      list(
+        expectStatus(
+          await admin.get('/api/admin/settings'),
+          200,
+          'Active settings',
+        ),
+        'settings',
+      ).find((setting) => setting.key === 'commission_bps')?.value
+    if ((await changed()) !== 1000)
+      fail('the split changed before email confirmation')
+    const code = await codeSentTo(
+      emails.admin,
+      since,
+      'Your EcoKart payment settings code',
+    )
+    expectStatus(
+      await admin.post('/api/admin/settings/payment-change/confirm', {
+        id: text(change, 'id'),
+        code,
+      }),
+      200,
+      'Confirming payment settings',
+    )
+    const [schedule] = await db.select().from(schema.payoutSchedule)
+    if (
+      (await changed()) !== 1250 ||
+      schedule?.intervalDays !== 1 ||
+      !schedule.nextRunAt.toISOString().endsWith('T03:30:00.000Z')
+    ) {
+      fail(
+        'verified settings did not put a one-day 09:00 IST schedule into effect',
+      )
+    }
+
+    for (const variantId of [first.variantId, second.variantId]) {
+      expectStatus(
+        await buyer.post('/api/cart/items', { variantId, quantity: 1 }),
+        200,
+        'Adding both sellers to one cart',
+      )
+    }
+    const placed = expectStatus(
+      await buyer.post('/api/checkout', {
+        addressId: story.addressId,
+        paymentMethod: 'razorpay',
+      }),
+      201,
+      'Checking out with two sellers',
+    )
+    const orderId = text(placed, 'order.id')
+    const orderNumber = text(placed, 'order.orderNumber')
+    const capture = razorpay.webhook(
+      'payment.captured',
+      razorpay.pay(text(placed, 'payment.razorpayOrderId')),
+    )
+    for (let i = 0; i < 2; i++) {
+      const response = await fetch(`${baseUrl}/api/webhooks/razorpay`, {
+        method: 'POST',
+        body: capture.rawBody,
+        headers: {
+          'content-type': 'application/json',
+          'x-razorpay-signature': capture.signature,
+          'x-razorpay-event-id': capture.eventId,
+        },
+      })
+      if (response.status !== 200)
+        fail(`the test payment webhook answered ${response.status}`)
+    }
+    const lines = await db
+      .select()
+      .from(schema.orderItems)
+      .where(eq(schema.orderItems.orderId, orderId))
+    if (
+      lines.length !== 2 ||
+      !lines.every((line) => line.commissionBps === 1250)
+    )
+      fail('the two new order lines did not use the verified split')
+    if (JSON.stringify(await snapshot()) !== JSON.stringify(historical))
+      fail('the split changed the historical ledger or invoice')
+    const firstLine = lines.find((line) => line.sellerId === sellerId)
+    const otherLine = lines.find((line) => line.sellerId === otherId)
+    if (!firstLine || !otherLine) fail('the order did not contain both sellers')
+
+    const ackPath = `/api/seller/orders/${orderId}/acknowledgement`
+    expectStatus(
+      await buyer.post(ackPath),
+      403,
+      'Buyer attempting seller acknowledgement',
+    )
+    const firstAck = expectStatus(
+      await firstSeller.post(ackPath),
+      200,
+      'First seller acknowledges',
+    )
+    const repeat = expectStatus(
+      await firstSeller.post(ackPath),
+      200,
+      'First seller repeats acknowledgement',
+    )
+    if (text(firstAck, 'acknowledgedAt') !== text(repeat, 'acknowledgedAt'))
+      fail('a repeat changed the first acknowledgement')
+    const parcel = async (actor: Browser, lineId: string, suffix: string) => {
+      const visible = expectStatus(
+        await actor.get(`/api/seller/orders/${orderId}`),
+        200,
+        'Seller’s share of the order',
+      )
+      if (
+        list(visible, 'order.lines')
+          .map((line) => line.id)
+          .join() !== lineId
+      )
+        fail('the seller did not see only their own line')
+      const dispatched = expectStatus(
+        await actor.post(`/api/seller/orders/${orderId}/shipments`, {
+          lineIds: [lineId],
+          courierName: 'Local test courier',
+          trackingNumber: `DEMO-${tag}-${suffix}`,
+        }),
+        201,
+        'Dispatching one seller’s line',
+      )
+      return text(dispatched, 'order.lines.0.shipment.id')
+    }
+    const firstParcel = await parcel(firstSeller, firstLine.id, 'A')
+    const gridPath = `/api/admin/orders?orderNumber=${encodeURIComponent(orderNumber)}`
+    const rows = async (suffix = '') =>
+      list(
+        expectStatus(
+          await admin.get(`${gridPath}${suffix}`),
+          200,
+          'Shared operations grid',
+        ),
+        'items.0.sellers',
+      )
+    const grid = await rows()
+    const a = grid.find((row) => row.id === sellerId)
+    const b = grid.find((row) => row.id === otherId)
+    if (
+      grid.length !== 2 ||
+      !a?.name ||
+      a.progress !== 'dispatched' ||
+      !a.acknowledgedAt ||
+      !b?.name ||
+      b.progress !== 'confirmed' ||
+      b.acknowledgedAt !== null
+    ) {
+      fail(
+        'the grid did not distinguish the two sellers’ fulfilment and acknowledgement',
+      )
+    }
+    const awaiting = await rows(`&sellerId=${otherId}&acknowledgement=awaiting`)
+    if (awaiting.length !== 1 || awaiting[0]?.id !== otherId)
+      fail('the seller and acknowledgement filters did not agree')
+    expectStatus(
+      await otherSeller.post(ackPath),
+      200,
+      'Second seller acknowledges independently',
+    )
+    const otherParcel = await parcel(otherSeller, otherLine.id, 'B')
+    for (const [actor, shipmentId] of [
+      [firstSeller, firstParcel],
+      [otherSeller, otherParcel],
+    ] as const) {
+      expectStatus(
+        await actor.post(`/api/seller/shipments/${shipmentId}/delivered`),
+        200,
+        'Delivering the seller’s parcel',
+      )
+    }
+    expectStatus(
+      await buyer.post('/api/account/returns', {
+        orderItemId: otherLine.id,
+        quantity: 1,
+        reasonCode: 'no_longer_needed',
+        reasonText: 'Payout hold test',
+      }),
+      201,
+      'Opening a return on the second seller’s line',
+    )
+
+    for (const id of [sellerId, otherId]) {
+      expectStatus(
+        await admin.call('PUT', `/api/admin/sellers/${id}/bank-account`, {
+          accountHolder: 'Demo payout seller',
+          accountNumber: '50100123456789',
+          ifsc: 'HDFC0001234',
+        }),
+        200,
+        'Saving the seller’s bank details',
+      )
+    }
+
+    // Advance only the test parcels beyond the return window. The worker
+    // still applies the real cutoff, holds, and ledger rules on its own.
+    const cutoff = new Date()
+    const aged = new Date(cutoff.getTime() - 8 * 86_400_000)
+    await db.transaction(async (tx) => {
+      for (const id of [firstParcel, otherParcel]) {
+        await tx
+          .update(schema.shipments)
+          .set({ deliveredAt: aged })
+          .where(eq(schema.shipments.id, id))
+      }
+      await tx
+        .update(schema.payoutSchedule)
+        .set({ nextRunAt: cutoff })
+        .where(eq(schema.payoutSchedule.id, 1))
+      for (let i = 0; i < 2; i++)
+        await queue.send(tx, PREPARE_PAYOUTS_QUEUE, { verification: tag })
+    })
+    await waitFor('both worker payout ticks', async () => {
+      const jobs = await db.transaction((tx) =>
+        queue.findJobsWithData(tx, PREPARE_PAYOUTS_QUEUE, {
+          verification: tag,
+        }),
+      )
+      if (jobs.some((job) => job.state === 'failed'))
+        fail('the scheduled payout worker tick failed')
+      return jobs.length === 2 && jobs.every((job) => job.state === 'completed')
+        ? true
+        : undefined
+    })
+    const [batch] = await db
+      .select()
+      .from(schema.payoutRuns)
+      .where(eq(schema.payoutRuns.cutoffAt, cutoff))
+    if (batch?.status !== 'prepared' || batch.attempts !== 1)
+      fail('the repeated worker tick did not yield one prepared batch')
+    const detail = await db.transaction((tx) =>
+      getPayoutBatch(tx, context, batch.id),
+    )
+    const reservation = detail.items.find((item) => item.sellerId === sellerId)
+    const amountPaise =
+      firstLine.lineTotalPaise -
+      firstLine.discountSharePaise -
+      firstLine.commissionPaise
+    if (
+      !reservation?.bankVersion ||
+      reservation.availablePaise !== amountPaise ||
+      detail.items.some((item) => item.sellerId === otherId)
+    ) {
+      fail(
+        'the batch did not reserve exactly the eligible seller share and hold the other seller',
+      )
+    }
+    const endpoint = `/api/admin/payouts/runs/${batch.id}/items/${reservation.id}`
+    const reference = `PAYOUT-DEMO-${tag.toUpperCase()}`
+    const transfer = {
+      action: 'record',
+      confirmed: true,
+      amountPaise,
+      reference,
+      bankVersion: reservation.bankVersion,
+    }
+    expectStatus(
+      await otherSeller.post(endpoint, transfer),
+      403,
+      'Seller attempting to record a payout',
+    )
+    const receipts = await Promise.all([
+      admin.post(endpoint, transfer),
+      admin.post(endpoint, transfer),
+    ])
+    const entries = receipts.map((answer) =>
+      text(
+        expectStatus(answer, 200, 'Recording the stand-in bank transfer'),
+        'entry.id',
+      ),
+    )
+    const ledger = list(
+      expectStatus(
+        await firstSeller.get('/api/seller/ledger?limit=100'),
+        200,
+        'Reconciled seller ledger',
+      ),
+      'items',
+    )
+    if (
+      entries[0] !== entries[1] ||
+      ledger.filter(
+        (item) =>
+          item.reference === reference && item.amountPaise === -amountPaise,
+      ).length !== 1
+    ) {
+      fail('repeated transfer recording did not return one ledger receipt')
+    }
+    return `order ${orderNumber}: two seller rows, 12.5% split with historical amounts unchanged, one worker batch held the open return and recorded ${formatRupees(amountPaise)} once`
+  } finally {
+    await Promise.all([pool.end(), queue.stop()])
+  }
+}
 
 console.info(`EcoKart demo flow against ${baseUrl} (run ${tag})\n`)
 let stopped = false

@@ -366,17 +366,15 @@ test('rechecks holds, debits and bank changes, then reconciles a smaller transfe
     'Check the payout details',
   )
 
-  await owner
-    .insert(returnRequests)
-    .values({
-      orderId: held.order.id,
-      orderItemId: held.line.id,
-      sellerId,
-      userId: buyer.id,
-      quantity: 1,
-      reasonCode: 'damaged',
-      status: 'approved',
-    })
+  await owner.insert(returnRequests).values({
+    orderId: held.order.id,
+    orderItemId: held.line.id,
+    sellerId,
+    userId: buyer.id,
+    quantity: 1,
+    reasonCode: 'damaged',
+    status: 'approved',
+  })
   await withContext(web, admin, (tx) =>
     recordAdjustment(tx, admin, sellerId, {
       amountPaise: -1_000,

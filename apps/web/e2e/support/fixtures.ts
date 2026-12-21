@@ -33,6 +33,8 @@ import {
 } from '../../../../packages/core/src/db/seed.ts'
 import {
   createTestOrder,
+  createTestCategory,
+  createTestInvoicingSeller,
   createTestReturnRequest,
   createTestOrderWithLines,
   createTestProduct,
@@ -733,9 +735,11 @@ export async function prepareFixtures(
 export async function prepareDemoFixtures(
   env: NodeJS.ProcessEnv,
   workerUrl: string,
+  migrationUrl: string,
 ) {
   const webPool = createPool(env.DATABASE_URL!, 'demo-fixtures')
   const workerPool = createPool(workerUrl, 'demo-fixtures-worker')
+  const fixturePool = createPool(migrationUrl, 'demo-operation-fixtures')
   try {
     const db = createDatabase(webPool)
     await seedDevelopmentData(db, env)
@@ -747,8 +751,19 @@ export async function prepareDemoFixtures(
       },
       env,
     )
+    const owner = createDatabase(fixturePool)
+    const category = await createTestCategory(owner)
+    const operationsSellers = []
+    for (let i = 0; i < 2; i++) {
+      const { owner: account, seller } = await createTestInvoicingSeller(owner)
+      const { variant } = await createTestProduct(owner, {
+        sellerId: seller.id,
+        categoryId: category.id,
+      })
+      operationsSellers.push({ email: account.email, variantId: variant.id })
+    }
+    return operationsSellers
   } finally {
-    await webPool.end()
-    await workerPool.end()
+    await Promise.all([webPool.end(), workerPool.end(), fixturePool.end()])
   }
 }

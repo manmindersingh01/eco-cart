@@ -24,6 +24,8 @@ const storage = createObjectStorage(
   loadStorageConfig({ NODE_ENV: 'test', ...sentinel.storage }),
 )
 const seen = new Set<string>()
+const desktopProject =
+  process.env.E2E_CHROME === '1' ? 'chrome-desktop' : 'chromium-desktop'
 try {
   await pool.query('create table e2e_sentinel (value text)')
   await pool.query('insert into e2e_sentinel values ($1)', [sentinel.id])
@@ -33,7 +35,7 @@ try {
   for (const probe of ['setup', 'interrupt', 'assertion']) {
     const running = startNode(
       join(cwd, 'scripts/test-e2e.ts'),
-      [`--probe=${probe}`, '--project=chromium-desktop'],
+      [`--probe=${probe}`, `--project=${desktopProject}`],
       process.env,
       cwd,
     )
